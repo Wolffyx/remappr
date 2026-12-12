@@ -231,8 +231,9 @@ export const TOOLS: readonly ToolDef[] = [
     {
         id: 'cluster',
         group: 'device',
-        label: 'Cluster',
-        description: 'Node status, role and the link between nodes',
+        label: 'Cluster and link',
+        description:
+            'Node status and role, and link speed: between nodes and the Bluetooth link to the computer',
         icon: Network,
         feature: ['cluster', 'limits'],
         action: 'dialog',
