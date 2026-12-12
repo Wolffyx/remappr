@@ -141,7 +141,7 @@ export function LinkProfileModal({
             opened={opened}
             onClose={onClose}
             title="Link profile"
-            subtitle="Node-bus latency, election cadence, and power tier"
+            subtitle="Node-bus latency, election cadence, power tier, and the Bluetooth link to the computer"
             headerIcon={<Gauge />}
             footer={
                 <>
