@@ -2,7 +2,8 @@
 //
 // One Cluster dialog instead of three header icons for one subsystem: Status
 // (live role and transitions), Role (this node's role, forwarding and the
-// position map) and Link (bus latency, election cadence, power tier). Each tab
+// position map) and Link (bus latency, election cadence, power tier, the
+// Bluetooth link to the computer). Each tab
 // shows only when the connected firmware offers it.
 import { useState } from 'react'
 import { Network } from 'lucide-react'
@@ -56,7 +57,7 @@ export function ClusterModal({
             opened={opened}
             onClose={onClose}
             title="Cluster"
-            subtitle="Every node on the bus: status, role and link"
+            subtitle="Every node on the bus, and the Bluetooth link to the computer"
             headerIcon={<Network />}
             showFooter={false}
         >

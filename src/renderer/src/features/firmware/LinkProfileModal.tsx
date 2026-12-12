@@ -144,8 +144,8 @@ export function LinkProfileModal({
             title="Link profile"
             subtitle={
                 <>
-                    How fast nodes talk, how quickly a main node is chosen, and
-                    power use.{' '}
+                    How fast nodes talk, how quickly a main node is chosen,
+                    power use, and the Bluetooth link to the computer.{' '}
                     <LearnMore path="guide/app/advanced#link-profile" />
                 </>
             }
