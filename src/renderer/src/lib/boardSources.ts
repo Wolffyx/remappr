@@ -11,6 +11,14 @@ import {
     IpcChannels,
 } from '@shared/ipc-types'
 import { getApi } from '@/electron/api'
+import {
+    type BoardSource,
+    type BoardWriteResult,
+    assertSafeRelativePath,
+    createGithubBoardSource,
+} from '@firmware/config'
+
+export type { BoardSource, BoardWriteResult }
 
 export const BOARD_SOURCE_KINDS = ['github', 'git', 'folder'] as const
 export type BoardSourceKind = (typeof BOARD_SOURCE_KINDS)[number]
@@ -34,24 +42,6 @@ export interface BoardSourceConfig {
     lastCommitSha?: string
     /** ISO date-time of the last refresh. */
     lastRefreshedAt?: string
-}
-
-/** A source of board files: the shape of the client's `BoardSource` (plan
- *  §7.1, step 12), restated here until the client's lands. */
-export interface BoardSource {
-    readonly id: string
-    readonly kind: BoardSourceKind
-    readonly sourceClass: 'official' | 'private'
-    /** The commit last read (settings' `lastCommitSha`). */
-    readonly commitSha?: string
-    /** The parsed `index.json`. */
-    list(): Promise<unknown>
-    read(path: string): Promise<string>
-    write?(
-        path: string,
-        text: string,
-        message: string,
-    ): Promise<{ branch?: string; compareUrl?: string; commitSha?: string }>
 }
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
@@ -103,19 +93,6 @@ export function newSourceId(name: string, taken: readonly string[]): string {
     return id
 }
 
-/** A relative path inside a source; the same guard main applies to folders,
- *  here so a GitHub API URL is never steered elsewhere by `..`. */
-function relPath(path: string): string {
-    const parts = path.split(/[\\/]+/).filter((p) => p && p !== '.')
-    if (
-        /^([\\/]|[A-Za-z]:)/.test(path) ||
-        parts.length === 0 ||
-        parts.some((p) => p === '..')
-    )
-        throw new Error(`Invalid path in board source: ${path}`)
-    return parts.map(encodeURIComponent).join('/')
-}
-
 function need(api: ElectronIpcApi | undefined): ElectronIpcApi {
     if (!api) throw new Error('Board sources need the desktop app')
     return api
@@ -140,49 +117,56 @@ async function github(
     )
 }
 
-function githubRead(
-    api: ElectronIpcApi,
-    cfg: BoardSourceConfig,
-): (path: string) => Promise<string> {
+function validRepo(cfg: BoardSourceConfig): string {
     if (!cfg.repo || !REPO_RE.test(cfg.repo))
         throw new Error(`Invalid GitHub repo: ${cfg.repo ?? ''}`)
-    const ref = cfg.ref ? `?ref=${encodeURIComponent(cfg.ref)}` : ''
-    return async (path) =>
-        github(
-            api,
-            cfg,
-            `contents/${relPath(path)}${ref}`,
-            'application/vnd.github.raw+json',
-        )
+    return cfg.repo
 }
 
-/** The `BoardSource` for a configured source (desktop app only). GitHub and
- *  git sources are read-only here; saving to them is plan step 15. */
+/** A `fetch` for the client's GitHub source that goes through main, which
+ *  adds the stored token; the renderer never holds it. */
+export function ipcGithubFetch(api: ElectronIpcApi, sourceId: string) {
+    return async (
+        input: RequestInfo | URL,
+        init: RequestInit = {},
+    ): Promise<Response> => {
+        const method = (init.method ?? 'GET').toUpperCase()
+        const accept = new Headers(init.headers).get('Accept') ?? undefined
+        const url = String(input)
+        const res = (await api.invoke(
+            method === 'GET'
+                ? IpcChannels.BOARD_SOURCE_GITHUB_FETCH
+                : IpcChannels.BOARD_SOURCE_GITHUB_WRITE,
+            method === 'GET'
+                ? { sourceId, url, accept }
+                : { sourceId, url, accept, method, body: init.body },
+        )) as BoardSourceHttpResult
+        const empty = [204, 205, 304].includes(res.status)
+        return new Response(empty ? null : res.text, { status: res.status })
+    }
+}
+
+/** The `BoardSource` for a configured source (desktop app only). A GitHub
+ *  source is the client's, over main; it saves to the PR branch
+ *  `remappr/<maker>-<device>` (D10). A folder writes the file; git is
+ *  read-only (the user commits and pushes). */
 export function createBoardSource(
     cfg: BoardSourceConfig,
     api: ElectronIpcApi | undefined = getApi(),
 ): BoardSource {
     const ipc = need(api)
-    const read =
-        cfg.kind === 'github'
-            ? githubRead(ipc, cfg)
-            : async (path: string) =>
-                  (await ipc.invoke(
-                      cfg.kind === 'git'
-                          ? IpcChannels.BOARD_SOURCE_GIT_READ
-                          : IpcChannels.BOARD_SOURCE_FOLDER_READ,
-                      { id: cfg.id, root: cfg.path, path },
-                  )) as string
+    if (cfg.kind === 'github') return githubSource(ipc, cfg)
+    const read = async (path: string): Promise<string> =>
+        (await ipc.invoke(
+            cfg.kind === 'git'
+                ? IpcChannels.BOARD_SOURCE_GIT_READ
+                : IpcChannels.BOARD_SOURCE_FOLDER_READ,
+            { id: cfg.id, root: cfg.path, path: assertSafeRelativePath(path) },
+        )) as string
     const source: BoardSource = {
         id: cfg.id,
         kind: cfg.kind,
-        // Remappr/boards at a release tag is the official catalog (§4.7).
-        sourceClass:
-            cfg.kind === 'github' &&
-            cfg.repo?.toLowerCase() === 'remappr/boards' &&
-            /^v\d/.test(cfg.ref ?? '')
-                ? 'official'
-                : 'private',
+        sourceClass: 'private',
         commitSha: cfg.lastCommitSha,
         list: async () => JSON.parse(await read('index.json')),
         read,
@@ -202,6 +186,34 @@ export function createBoardSource(
     }
 }
 
+function githubSource(
+    ipc: ElectronIpcApi,
+    cfg: BoardSourceConfig,
+): BoardSource {
+    const repo = validRepo(cfg)
+    const src = createGithubBoardSource({
+        id: cfg.id,
+        repo,
+        // No ref: the default branch (the commits API takes HEAD).
+        ref: cfg.ref || 'HEAD',
+        writable: true,
+        fetch: ipcGithubFetch(ipc, cfg.id) as typeof fetch,
+    })
+    if (cfg.ref) return src
+    // Compare against the default branch, not the literal "HEAD".
+    const write = src.write!
+    src.write = async (path, text, message) => {
+        const r = await write(path, text, message)
+        return r.branch
+            ? {
+                  ...r,
+                  compareUrl: `https://github.com/${repo}/compare/${encodeURI(r.branch)}?expand=1`,
+              }
+            : r
+    }
+    return src
+}
+
 /** Re-read a source's ref: the commit it now points at, and when. A git
  *  source is fetched again; a folder has no commit. */
 export async function refreshBoardSource(
@@ -218,7 +230,7 @@ export async function refreshBoardSource(
         })) as { commitSha: string }
         lastCommitSha = r.commitSha
     } else if (cfg.kind === 'github') {
-        githubRead(ipc, cfg) // validates the repo
+        validRepo(cfg)
         lastCommitSha = (
             await github(
                 ipc,

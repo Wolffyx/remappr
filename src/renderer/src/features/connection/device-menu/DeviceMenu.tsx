@@ -1,6 +1,7 @@
 // pattern-check: skip — device chip card + dropdown restyled to the redesign spec
 import { useCallback, useState } from 'react'
 import { RestoreStockModal } from './RestoreStockModal'
+import { FirmwareIdentity } from './FirmwareIdentity'
 import useConnectionStore from '@/stores/connectionStore'
 import undoRedoStore from '@/stores/undoRedoStore'
 import { useShallow } from 'zustand/react/shallow'
@@ -176,6 +177,7 @@ export const DeviceMenu = (): JSX.Element => {
                     align="end"
                     className="w-[220px]"
                 >
+                    {service && <FirmwareIdentity service={service} />}
                     {viewingNode && (
                         <>
                             <DropdownMenuItem onClick={returnToParent}>
