@@ -130,7 +130,29 @@ export const IpcChannels = {
     // What this computer is doing, for the device's screens: the values of
     // the asked HostStatKeys it has (CPU / RAM %, media, volume).
     HOST_STATS_READ: 'host:stats-read',
+
+    // Board sources (boards plan §4.7, §7.3). Folder reads/writes stay inside
+    // a folder the user picked; git sources are clones in userData; GitHub
+    // calls go through main so a stored token never reaches the renderer.
+    BOARD_SOURCE_PICK_FOLDER: 'board-source:pick-folder',
+    BOARD_SOURCE_FOLDER_LIST: 'board-source:folder-list',
+    BOARD_SOURCE_FOLDER_READ: 'board-source:folder-read',
+    BOARD_SOURCE_FOLDER_WRITE: 'board-source:folder-write',
+    BOARD_SOURCE_GIT_SYNC: 'board-source:git-sync',
+    BOARD_SOURCE_GIT_READ: 'board-source:git-read',
+    BOARD_SOURCE_GITHUB_FETCH: 'board-source:github-fetch',
+    BOARD_SOURCE_GITHUB_WRITE: 'board-source:github-write',
+    BOARD_SOURCE_TOKEN_SET: 'board-source:token-set',
+    BOARD_SOURCE_TOKEN_DELETE: 'board-source:token-delete',
+    BOARD_SOURCE_TOKEN_HAS: 'board-source:token-has',
 } as const
+
+// pattern-check: skip — flat IPC DTO, no behavior
+/** A GitHub API answer proxied by main: the status and the body as text. */
+export interface BoardSourceHttpResult {
+    status: number
+    text: string
+}
 
 /** Host values main reads for the device's screens (the screen registry's
  *  host keys main can answer; time and the user texts live in the renderer). */

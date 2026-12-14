@@ -5,7 +5,7 @@
 // open it; each says which kinds of entry it can open and what "Save current"
 // saves. Entries live in the local IndexedDB library, so saves are unlimited and
 // need no account.
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { CloudOff, Globe, History, Layers, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { DeviceForm } from '@firmware/devices/types'
@@ -53,6 +53,8 @@ export interface LibraryModalProps {
     /** The sections this host can open. Others are not listed. */
     openers: Partial<Record<LibrarySection, LibraryOpener>>
     emptyText?: string
+    /** More starting points under the saved list (the builder's catalog devices). */
+    children?: ReactNode
 }
 
 // pattern-check: skip presentational thumbnail; reuses MiniKeyboardPreview / FORM_ICON
@@ -84,6 +86,7 @@ export function LibraryModal({
     save,
     openers,
     emptyText = 'Nothing saved yet. Save what you are working on to reopen it later.',
+    children,
 }: LibraryModalProps): JSX.Element {
     const entries = useLibraryStore((s) => s.entries)
     const status = useLibraryStore((s) => s.status)
@@ -286,6 +289,7 @@ export function LibraryModal({
                         </div>
                     ))
             )}
+            {children}
         </div>
     )
 

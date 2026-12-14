@@ -1,6 +1,7 @@
 // pattern-check: skip — store schema migration to per-firmware scoping
 import { create } from 'zustand'
 import { createJSONStorage, devtools, persist } from 'zustand/middleware'
+import { type BoardSourceConfig, cleanBoardSource } from '@/lib/boardSources'
 
 export type KeyDisplayMode = 'displayName' | 'binding' | 'hidden'
 /** A firmware-family id declared by an adapter (FirmwareAdapter.category).
@@ -87,6 +88,14 @@ interface UserSettingsState {
     /** Version of the last launch; a newer one on start opens "what's new".
      *  null until the first launch records it. */
     lastRunVersion: string | null
+    /** Board sources in priority order (plan §4.7); the built-in snapshot is
+     *  always last and not listed. Never holds a token. */
+    boardSources: BoardSourceConfig[]
+    addBoardSource: (source: BoardSourceConfig) => void
+    updateBoardSource: (id: string, patch: Partial<BoardSourceConfig>) => void
+    removeBoardSource: (id: string) => void
+    /** Move a source up (-1) or down (+1) in priority. */
+    moveBoardSource: (id: string, delta: -1 | 1) => void
     setLastRunVersion: (version: string) => void
     setSeenBuilderTour: (seen: boolean) => void
     setCapStyle: (style: CapStyle) => void
@@ -143,6 +152,39 @@ const useUserSettingsStore = create<UserSettingsState>()(
                 recentDevices: [],
                 seenBuilderTour: false,
                 lastRunVersion: null,
+                boardSources: [],
+                addBoardSource: (source) =>
+                    set((s) => {
+                        const clean = cleanBoardSource(source)
+                        if (
+                            !clean ||
+                            s.boardSources.some((b) => b.id === clean.id)
+                        )
+                            return {}
+                        return { boardSources: [...s.boardSources, clean] }
+                    }),
+                updateBoardSource: (id, patch) =>
+                    set((s) => ({
+                        boardSources: s.boardSources.map((b) =>
+                            b.id === id
+                                ? (cleanBoardSource({ ...b, ...patch, id }) ??
+                                  b)
+                                : b,
+                        ),
+                    })),
+                removeBoardSource: (id) =>
+                    set((s) => ({
+                        boardSources: s.boardSources.filter((b) => b.id !== id),
+                    })),
+                moveBoardSource: (id, delta) =>
+                    set((s) => {
+                        const list = [...s.boardSources]
+                        const i = list.findIndex((b) => b.id === id)
+                        const j = i + delta
+                        if (i < 0 || j < 0 || j >= list.length) return {}
+                        ;[list[i], list[j]] = [list[j], list[i]]
+                        return { boardSources: list }
+                    }),
                 setLastRunVersion: (lastRunVersion) => set({ lastRunVersion }),
                 setSeenBuilderTour: (seenBuilderTour) =>
                     set({ seenBuilderTour }),
@@ -208,7 +250,7 @@ const useUserSettingsStore = create<UserSettingsState>()(
             {
                 name: 'user-settings-store',
                 storage: createJSONStorage(() => localStorage),
-                version: 11,
+                version: 12,
                 migrate: (persisted: unknown, version: number) => {
                     if (!persisted || typeof persisted !== 'object') {
                         return persisted as Partial<UserSettingsState>
@@ -329,6 +371,10 @@ const useUserSettingsStore = create<UserSettingsState>()(
                                 ),
                             ]
                         }
+                    }
+                    if (version < 12) {
+                        // Board sources (plan §4.7): none configured yet.
+                        p.boardSources = []
                     }
                     return p as Partial<UserSettingsState>
                 },

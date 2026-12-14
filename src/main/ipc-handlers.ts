@@ -40,6 +40,7 @@ import {
 import { registerSecretHandlers } from './secret-store'
 import { registerMachineIdHandler } from './machine-id'
 import { registerGithubArtifactHandler } from './github-artifact'
+import { registerBoardSourceHandlers } from './board-sources'
 import { readAskedStats } from './host-stats'
 
 const log = createLogger('ipc')
@@ -178,6 +179,8 @@ export function registerIpcHandlers(getWindows: () => BrowserWindow[]): void {
     registerMachineIdHandler()
     // --- GitHub artifact download proxy (dodges renderer CORS) ---
     registerGithubArtifactHandler()
+    // --- Board sources (folder / git / GitHub, tokens kept in main) ---
+    registerBoardSourceHandlers()
     // --- Host values for the device's screens (CPU, RAM, media, volume) ---
     ipcMain.handle(IpcChannels.HOST_STATS_READ, (_e, keys: unknown) =>
         readAskedStats(keys),

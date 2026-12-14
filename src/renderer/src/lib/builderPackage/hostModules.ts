@@ -42,6 +42,7 @@ export const HOST_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
         import('@/features/library/LibraryModal'),
     '@/features/lighting/engine': () => import('@/features/lighting/engine'),
     '@/features/sliders/model': () => import('@/features/sliders/model'),
+    '@/hooks/use-board-catalog': () => import('@/hooks/use-board-catalog'),
     '@/hooks/use-dark-mode': () => import('@/hooks/use-dark-mode'),
     '@/hooks/use-premium': () => import('@/hooks/use-premium'),
     '@/layout/TrafficLightInset': () => import('@/layout/TrafficLightInset'),
@@ -98,4 +99,5 @@ export const HOST_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
     react: () => import('react'),
     'react/jsx-runtime': () => import('react/jsx-runtime'),
     sonner: () => import('sonner'),
+    zustand: () => import('zustand'),
 }

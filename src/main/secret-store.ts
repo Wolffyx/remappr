@@ -60,38 +60,60 @@ export function getStoredSecret(key: string): string | null {
     }
 }
 
+/** Keys under this prefix are never handed back over secret:get: the
+ *  renderer can save them, but only main reads them (board-source tokens). */
+export const MAIN_ONLY_PREFIX = 'board-source:'
+
+/** Whether a secret is stored under `key` (no decryption). */
+export function hasStoredSecret(key: string): boolean {
+    return !!key && key in readAll()
+}
+
+/** Encrypt and store `value` under `key`. False when OS encryption is
+ *  unavailable or the write failed; nothing is then stored in plaintext. */
+export function setStoredSecret(key: string, value: string): boolean {
+    if (!key || !safeStorage.isEncryptionAvailable()) return false
+    try {
+        const enc = safeStorage.encryptString(value).toString('base64')
+        const all = readAll()
+        all[key] = enc
+        writeAll(all)
+        return true
+    } catch (e) {
+        log.error('encrypt failed', e)
+        return false
+    }
+}
+
+/** Remove the secret stored under `key`, if any. */
+export function deleteStoredSecret(key: string): void {
+    const all = readAll()
+    if (key in all) {
+        delete all[key]
+        writeAll(all)
+    }
+}
+
 /** Register secret:get/set/delete IPC handlers. Call once at startup. */
 export function registerSecretHandlers(): void {
     ipcMain.handle(IpcChannels.SECRET_GET, (_e, arg: unknown) => {
         const key = keyOf(arg)
-        return key ? getStoredSecret(key) : null
+        // Board-source tokens are write-only for the renderer (plan §4.7).
+        if (!key || key.startsWith(MAIN_ONLY_PREFIX)) return null
+        return getStoredSecret(key)
     })
 
     ipcMain.handle(IpcChannels.SECRET_SET, (_e, arg: unknown) => {
         const key = keyOf(arg)
         const value = (arg as { value?: unknown })?.value
         if (!key || typeof value !== 'string') return false
-        if (!safeStorage.isEncryptionAvailable()) return false
-        try {
-            const enc = safeStorage.encryptString(value).toString('base64')
-            const all = readAll()
-            all[key] = enc
-            writeAll(all)
-            return true
-        } catch (e) {
-            log.error('encrypt failed', e)
-            return false
-        }
+        return setStoredSecret(key, value)
     })
 
     ipcMain.handle(IpcChannels.SECRET_DELETE, (_e, arg: unknown) => {
         const key = keyOf(arg)
         if (!key) return false
-        const all = readAll()
-        if (key in all) {
-            delete all[key]
-            writeAll(all)
-        }
+        deleteStoredSecret(key)
         return true
     })
 }
