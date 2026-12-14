@@ -40,6 +40,9 @@ vi.mock('./host-stats', () => ({ readAskedStats: async () => ({}) }))
 vi.mock('./github-artifact', () => ({
     registerGithubArtifactHandler: () => undefined,
 }))
+vi.mock('./board-sources', () => ({
+    registerBoardSourceHandlers: () => undefined,
+}))
 
 type Callbacks = {
     onData: (data: number[]) => void
