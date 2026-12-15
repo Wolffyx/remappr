@@ -119,6 +119,25 @@ describe('createBlocked', () => {
         expect(createBlocked(info({ capacity: null }), 99)).toBeNull()
     })
 
+    it('blocks a new combo when one row already fills every layer record', () => {
+        const combo = info({
+            collection: 'combos',
+            capacity: 4,
+            limits: [
+                {
+                    resource: 0,
+                    label: 'records',
+                    unit: 'count',
+                    used: 4,
+                    max: 4,
+                },
+            ],
+        })
+        expect(createBlocked(combo, 1)).toMatch(/4 of 4/)
+        expect(combo.operations).toContain('update')
+        expect(combo.operations).toContain('delete')
+    })
+
     it('blocks a full table, a zero-capacity one, read-only and unsupported', () => {
         expect(createBlocked(info(), 32)).toMatch(/32 of 32/)
         expect(createBlocked(info({ capacity: 0 }), 0)).toMatch(/0 of 0/)

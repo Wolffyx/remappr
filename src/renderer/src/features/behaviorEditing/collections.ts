@@ -54,9 +54,14 @@ export function createBlocked(
         return info.reason ?? 'Not built into this device.'
     if (!can(info, 'create'))
         return info.reason ?? 'This device does not allow new entries here.'
-    if (info.capacity !== null && n >= info.capacity) {
+    // A multi-layer combo can occupy several records. One collection row
+    // therefore does not imply one free slot in the compiled table.
+    const primary = info.limits?.find((l) => l.resource === 0)
+    const used = primary?.used ?? n
+    const max = primary?.max ?? info.capacity
+    if (max !== null && used >= max) {
         const one = COLLECTION_LABEL[info.collection].one
-        return `No room for another ${one}: ${n} of ${info.capacity} used.`
+        return `No room for another ${one}: ${used} of ${max} used.`
     }
     return null
 }
