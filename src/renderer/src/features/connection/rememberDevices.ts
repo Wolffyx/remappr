@@ -11,7 +11,7 @@ import useProfileBackupStore, {
     isPortableKey,
 } from '@/stores/profileBackupStore'
 import useUserSettingsStore from '@/stores/userSettingsStore'
-import { legacyDeviceKey } from './deviceKey'
+import { legacyDeviceKey, linkKind } from './deviceKey'
 import type { DeviceWithTransport } from './types'
 
 /** `record` with the entries under `from` moved to `to`; an entry already
@@ -130,9 +130,7 @@ export function rememberListedDevices(devices: DeviceWithTransport[]): void {
         }
         useDeviceMemoryStore.getState().recordSeen(uid, {
             configVersion: d.device.configVersion,
-            links: [d, ...(d.others ?? [])].map(
-                (l) => l.transport.communication,
-            ),
+            links: [d, ...(d.others ?? [])].map(linkKind),
         })
     }
 }

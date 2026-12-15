@@ -17,9 +17,14 @@ vi.mock('../transport/adapter/discovery', () => ({
     hidDiscovery: () => ({ usagePage: 0xff00 }),
     hidDiscoveryAll: () => [{ usagePage: 0xff00 }],
     hidFilters: () => [],
+    // A report [1] is a dongle listing one node; anything else is not.
+    identifyReport: (r: Uint8Array) =>
+        r[0] === 1
+            ? { uid: 'dd', nodes: [{ uid: 'aa', online: true, secured: true }] }
+            : undefined,
 }))
 
-await import('./hid')
+const { list_devices } = await import('./hid')
 const { subscribeAllChanges } = await import('../transport/adapter/registry')
 
 describe('Electron HID transport (L4.6)', () => {
@@ -30,5 +35,25 @@ describe('Electron HID transport (L4.6)', () => {
         expect(cb).toHaveBeenCalledTimes(1)
         off()
         expect(listeners.has(IpcEvents.HID_DEVICES_CHANGED)).toBe(false)
+    })
+})
+
+describe('a dongle listing its nodes (usb-ids plan §12.6)', () => {
+    it('asks the main process to keep its identity live', async () => {
+        const invoke = window.api.invoke as ReturnType<typeof vi.fn>
+        invoke.mockReset().mockResolvedValue([
+            { id: '/dev/hidraw8', label: 'Dongle', identityReport: [1] },
+            { id: '/dev/hidraw3', label: 'Kbd', identityReport: [0] },
+        ])
+        const list = await list_devices({ filters: [] })
+        expect(list[0].nodes).toHaveLength(1)
+        // First sight: listed again so the poll watches it.
+        expect(invoke.mock.calls.map((c) => c[1].live)).toEqual([
+            [],
+            ['/dev/hidraw8'],
+        ])
+        await list_devices({ filters: [] })
+        expect(invoke).toHaveBeenCalledTimes(3)
+        expect(invoke.mock.calls[2][1].live).toEqual(['/dev/hidraw8'])
     })
 })

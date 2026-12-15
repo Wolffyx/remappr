@@ -69,19 +69,28 @@ export class ElectronHidAdapter extends IpcTransportAdapter {
     }
 }
 
+// Listed devices whose identity lists nodes (a dongle): the main process
+// re-reads them while they stay, so a node coming or going shows.
+let livePaths: string[] = []
+
 export async function list_devices(
     discovery: HidDiscoveryPayload,
 ): Promise<Array<AvailableDevice>> {
-    const listed = (await window.api.invoke(
-        IpcChannels.HID_LIST_DEVICES,
-        discovery,
-    )) as Array<AvailableDevice & { identityReport?: number[] }>
-    return listed.map(({ identityReport, ...d }): AvailableDevice => {
+    const listed = (await window.api.invoke(IpcChannels.HID_LIST_DEVICES, {
+        ...discovery,
+        live: livePaths,
+    })) as Array<AvailableDevice & { identityReport?: number[] }>
+    const devices = listed.map(({ identityReport, ...d }): AvailableDevice => {
         const id = identityReport
             ? identifyReport(Uint8Array.from(identityReport))
             : undefined
         return id ? { ...d, ...id } : d
     })
+    const live = devices.filter((d) => d.nodes).map((d) => d.id)
+    // A dongle seen for the first time: list once more so the poll watches it.
+    const added = live.some((p) => !livePaths.includes(p))
+    livePaths = live
+    return added ? list_devices(discovery) : devices
 }
 
 registerTransport({

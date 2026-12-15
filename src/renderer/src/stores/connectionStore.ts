@@ -155,6 +155,9 @@ interface ConnectionState {
      *  stashing the current (dongle) service as `parentService`. Asks first
      *  when the device being left holds unsaved edits (leaveGuardStore). */
     openNode: (id: number) => Promise<void>
+    /** Show `view`, a node opened through the dongle service shown now, as
+     *  the active service (the dongle kept as `parentService`). */
+    showNode: (view: KeyboardService, id: number) => void
     /** Return from a node view to the stashed dongle service. No-op off a node.
      *  Asks first when the node holds unsaved edits. */
     returnToParent: () => Promise<void>
@@ -389,7 +392,7 @@ const useConnectionStore = create<ConnectionState>()(
                 // the dongle is the stashed parent; otherwise it's the live service.
                 if (!(get().parentService ?? get().service)?.nodes) return
                 if (!(await confirmLeave(get().service))) return
-                const { service, parentService, communication } = get()
+                const { service, parentService } = get()
                 const dongle = parentService ?? service
                 if (!dongle?.nodes) return
                 // Relayed read of the node's device-info + active config (may throw
@@ -398,15 +401,21 @@ const useConnectionStore = create<ConnectionState>()(
                 // An editable node (a mouse or a joystick) saves like a device on
                 // its own transport, so it gets the same save-mode controller; a
                 // read-only one passes through unwrapped.
-                const view = withSaveMode(
-                    await dongle.nodes.open(id),
-                    useUserSettingsStore.getState().autosave,
-                )
+                const view = await dongle.nodes.open(id)
                 // The edit history drives the device being left; undoing it
                 // on the next one would edit the wrong device.
                 useUndoRedoStore.getState().reset()
+                set({ parentService: dongle })
+                get().showNode(view, id)
+            },
+            showNode: (node, id) => {
+                const view = withSaveMode(
+                    node,
+                    useUserSettingsStore.getState().autosave,
+                )
+                const { service, parentService, communication } = get()
                 set({
-                    parentService: dongle,
+                    parentService: parentService ?? service,
                     activeNodeId: id,
                     deviceName: view.deviceInfo.name,
                 })

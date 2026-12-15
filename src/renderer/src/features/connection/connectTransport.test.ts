@@ -141,6 +141,67 @@ describe('a link that tells its uid only once connected (BLE)', () => {
     })
 })
 
+describe('a node listed behind its dongle (usb-ids plan §12.6)', () => {
+    function relayTarget(): {
+        target: DeviceWithTransport
+        pick: ReturnType<typeof vi.fn>
+    } {
+        const { target, pick } = listed('/dev/hidraw8#aa')
+        target.device = { ...target.device, uid: 'aa' }
+        target.relay = {
+            parent: { id: '/dev/hidraw8', label: 'Dongle' },
+            online: true,
+            secured: true,
+        }
+        return { target, pick }
+    }
+
+    function dongleWith(secured: boolean): {
+        dongle: KeyboardService & { disconnect: ReturnType<typeof vi.fn> }
+        node: KeyboardService
+    } {
+        const node = makeService('Remappr Keyboard 0x0005')
+        const dongle = makeService('Remappr Dongle')
+        ;(dongle as unknown as { nodes: unknown }).nodes = {
+            list: async () => [
+                { id: 3, uid: 'zz', secured: true },
+                { id: 5, uid: 'aa', secured },
+            ],
+            open: vi.fn(async () => node),
+        }
+        return { dongle, node }
+    }
+
+    it('opens the dongle, then the node through it', async () => {
+        const { dongle, node } = dongleWith(true)
+        adapter.connect.mockResolvedValue(dongle)
+        const { target, pick } = relayTarget()
+
+        expect(await switchToDevice(target)).toBe(true)
+
+        expect(pick).toHaveBeenCalledWith(target.relay!.parent)
+        expect(current()).toBe(node)
+        const state = useConnectionStore.getState()
+        expect(state.activeNodeId).toBe(5)
+        expect(state.parentService && unwrapSaveMode(state.parentService)).toBe(
+            dongle,
+        )
+        expect(state.lastConnectedDevice).toMatchObject({
+            id: '/dev/hidraw8#aa',
+            uid: 'aa',
+        })
+    })
+
+    it('closes the dongle again when the node cannot be opened', async () => {
+        const { dongle } = dongleWith(false)
+        adapter.connect.mockResolvedValue(dongle)
+
+        expect(await switchToDevice(relayTarget().target)).toBe(false)
+        expect(dongle.disconnect).toHaveBeenCalled()
+        expect(current()).toBeNull()
+    })
+})
+
 describe('switchToDevice', () => {
     it('opens the new device, then closes the old one', async () => {
         const old = makeService('Old')

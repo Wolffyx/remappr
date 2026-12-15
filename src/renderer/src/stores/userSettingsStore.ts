@@ -3,6 +3,9 @@ import { create } from 'zustand'
 import { createJSONStorage, devtools, persist } from 'zustand/middleware'
 import { type BoardSourceConfig, cleanBoardSource } from '@/lib/boardSources'
 
+/** How a device is reached: a transport, or through a dongle it is bonded to. */
+export type LinkKind = 'serial' | 'ble' | 'hid' | 'dongle'
+
 export type KeyDisplayMode = 'displayName' | 'binding' | 'hidden'
 /** A firmware-family id declared by an adapter (FirmwareAdapter.category).
  *  Open by design — the set is whatever is registered, so adding a firmware
@@ -86,7 +89,7 @@ interface UserSettingsState {
     recentDevices: string[]
     /** Per-device pinned link (usb-ids plan Q17), by identity uid: the
      *  transport kind tried before the default USB > BLE > serial rank. */
-    preferredLinks: Record<string, 'serial' | 'ble' | 'hid'>
+    preferredLinks: Record<string, LinkKind>
     seenBuilderTour: boolean
     /** Version of the last launch; a newer one on start opens "what's new".
      *  null until the first launch records it. */
@@ -116,10 +119,7 @@ interface UserSettingsState {
     togglePinnedDevice: (key: string) => void
     markDeviceUsed: (key: string) => void
     /** Pin `uid` to a link kind; null goes back to the default rank. */
-    setPreferredLink: (
-        uid: string,
-        link: 'serial' | 'ble' | 'hid' | null,
-    ) => void
+    setPreferredLink: (uid: string, link: LinkKind | null) => void
     setAutosave: (enabled: boolean) => void
     setBuilderChannel: (channel: BuilderChannel) => void
     setAutoLoadLayout: (enabled: boolean) => void

@@ -1,5 +1,5 @@
 // pattern-check: skip — drop unused interfaces (SerialConnectionState, ActiveConnection, TransportEventEmitter), no new logic
-import type { Transport } from '@firmware'
+import type { ListedNode, Transport } from '@firmware'
 
 export interface AvailableDevice {
     label: string
@@ -14,6 +14,8 @@ export interface AvailableDevice {
     uid?: string
     /** The config_version that firmware reported with the uid, if any. */
     configVersion?: number
+    /** The devices it relays to (a dongle's nodes), from its identity. */
+    nodes?: ListedNode[]
 }
 
 /**

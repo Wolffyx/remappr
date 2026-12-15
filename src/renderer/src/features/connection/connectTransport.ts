@@ -110,7 +110,9 @@ function rememberLinkUid(
 ): void {
     const store = useConnectionStore.getState()
     const link = store.lastConnectedDevice
-    if (!uid || !link || link.uid === uid) return
+    // Only a link that did not tell its uid when listed (a node opened through
+    // its dongle knows its own, which is not the dongle's).
+    if (!uid || !link || link.uid) return
     useDeviceMemoryStore
         .getState()
         .recordLinkUid(linkKey(communication, link), uid)
@@ -159,18 +161,47 @@ export async function connectTransport(
     return true
 }
 
+/** A node opened through the dongle `opened` holds, by its uid. */
+interface OpenedNode {
+    id: number
+    view: KeyboardService
+}
+
+/** Open the node `uid` through the dongle `opened` (usb-ids plan §12.6). */
+async function openRelayedNode(
+    opened: OpenedDevice,
+    uid: string,
+): Promise<OpenedNode> {
+    const nodes = opened.service.nodes
+    const node = (await nodes?.list())?.find((n) => n.uid === uid)
+    if (!nodes || !node) throw new Error('The dongle does not list this device')
+    if (!node.secured)
+        throw new Error('The device is asleep or still connecting')
+    return { id: node.id, view: await nodes.open(node.id) }
+}
+
 /** Open `target`'s transport and run the handshake; null (after a toast)
- *  when that fails. */
+ *  when that fails. A node behind a dongle opens the dongle, then the node
+ *  through it (`node`). */
 async function openTarget(
     target: DeviceWithTransport,
-): Promise<OpenedDevice | null> {
-    const { device, transport } = target
+): Promise<(OpenedDevice & { node?: OpenedNode }) | null> {
+    const { device, transport, relay } = target
+    let opened: OpenedDevice | null = null
     try {
         await ensureFirmwareClientsLoaded()
-        const rpc = await transport.pick_and_connect!.connect(device)
-        return await openDevice(rpc, transport.communication)
+        const rpc = await transport.pick_and_connect!.connect(
+            relay?.parent ?? device,
+        )
+        opened = await openDevice(rpc, transport.communication)
+        if (!opened || !relay || !device.uid) return opened
+        return { ...opened, node: await openRelayedNode(opened, device.uid) }
     } catch (e) {
         console.error('Connection error:', e)
+        if (opened) {
+            await opened.service.disconnect().catch(() => undefined)
+            opened.abort.abort('Node not opened')
+        }
         reportConnectError(e, 'Failed to connect to the selected device.')
         return null
     }
@@ -188,7 +219,7 @@ function openDevices(): OpenDevices {
  *  through the start page. */
 async function showTarget(
     target: DeviceWithTransport,
-    opened: OpenedDevice,
+    opened: OpenedDevice & { node?: OpenedNode },
 ): Promise<void> {
     const lockState = await readLockState(opened.wrapped)
     const store = useConnectionStore.getState()
@@ -197,6 +228,8 @@ async function showTarget(
     // The whole device: its stable `key` (USB serial) must survive the switch.
     store.setLastConnectedDevice(target.device)
     await publishDevice(opened, target.transport.communication, lockState)
+    // A node behind the dongle: its view, the dongle kept under it.
+    if (opened.node) store.showNode(opened.node.view, opened.node.id)
 }
 
 /** Close the current device, then open `target`; the device left stays on

@@ -4,6 +4,7 @@ import type {
     ControlShape,
     DeviceControl,
     DeviceForm,
+    DeviceKind,
     ResponseCurve,
     TriggerMode,
 } from '@firmware/devices/types'
@@ -14,6 +15,14 @@ export const FORM_LABEL: Readonly<Record<DeviceForm, string>> = {
     mouse: 'Mouse',
     gamepad: 'Gamepad',
     flightstick: 'Flight stick',
+}
+
+/** What a device is, by the kind a dongle's roster names. */
+export const DEVICE_KIND_LABEL: Readonly<Record<DeviceKind, string>> = {
+    keyboard: 'Keyboard',
+    mouse: 'Mouse',
+    joystick: 'Joystick',
+    dongle: 'Dongle',
 }
 
 export const KIND_LABEL: Readonly<Record<ControlKind, string>> = {
