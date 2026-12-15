@@ -16,7 +16,7 @@
         "lint": "eslint . --report-unused-disable-directives",
         "preview": "vite preview",
         "estart": "electron-vite preview",
-        "edev": "node --no-warnings scripts/backend.ts sync && electron-vite dev",
+        "edev": "node --no-warnings scripts/backend.ts sync && electron-vite dev --remoteDebuggingPort 9223",
         "ebuild": "pnpm typecheck && electron-vite build",
         "format": "prettier --write .",
         "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
