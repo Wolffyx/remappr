@@ -14,6 +14,8 @@ export interface HidDeviceInfo {
     label: string
     /** Stable across replugs: the USB serial the device reports. */
     key?: string
+    /** The Feature report its filter's identityReport named, without the id. */
+    identityReport?: number[]
 }
 
 export interface HidEventCallbacks {
@@ -25,6 +27,9 @@ export interface HidDiscoveryFilter {
     vendorIds?: number[]
     usagePage?: number
     usage?: number
+    /** A Feature report to read (never write) from a matching interface
+     *  while listing; the adapter's identify() turns it into a uid. */
+    identityReport?: { reportId: number; length: number }
 }
 
 interface NodeHidDevice {
@@ -141,6 +146,39 @@ function buildLabel(d: NodeHidDevice): string {
     return parts.join(' · ')
 }
 
+// Identity reports read while listing, by path: read once per interface (the
+// renderer lists again on every hotplug), never re-read while it stays.
+const identityByPath = new Map<string, number[] | null>()
+
+/** Read Feature report `want.reportId` (`want.length` bytes) from @p path: a
+ *  read only. The active connection is asked directly, any other interface is
+ *  opened and closed. Null when it cannot be read (no report, no permission). */
+function readIdentityReport(
+    mod: NodeHidModule,
+    path: string,
+    want: { reportId: number; length: number },
+): number[] | null {
+    const cached = identityByPath.get(path)
+    if (cached !== undefined) return cached
+    let got: number[] | null = null
+    const own = activeConnection?.path === path ? activeConnection.device : null
+    let dev: HidLike | null = null
+    try {
+        dev = own ?? new mod.HID(path)
+        const r = dev.getFeatureReport(
+            validReportId(want.reportId),
+            want.length + 1,
+        )
+        got = Array.from(r.slice(1, 1 + want.length))
+    } catch (err) {
+        log.debug('identity read failed:', path, err)
+    } finally {
+        if (dev && !own) closeQuietly(dev)
+    }
+    identityByPath.set(path, got)
+    return got
+}
+
 // pattern-check: skip — signature change (single filter → filter array) on an
 // existing function; match-any enumeration, no GoF abstraction.
 export async function listHidDevices(
@@ -160,13 +198,22 @@ export async function listHidDevices(
             .filter((d): d is NodeHidDevice & { path: string } => !!d.path)
             .map((d): HidDeviceInfo => {
                 const key = hidDeviceKey(d)
+                const want = filters.find(
+                    (f) => f.identityReport && matchesFilter(d, f),
+                )?.identityReport
+                const identityReport = want
+                    ? readIdentityReport(mod, d.path, want)
+                    : null
                 return {
                     id: d.path,
                     label: buildLabel(d),
                     ...(key ? { key } : {}),
+                    ...(identityReport ? { identityReport } : {}),
                 }
             })
         knownDevicePaths = new Set(devices.map((d) => d.id))
+        for (const p of identityByPath.keys())
+            if (!knownDevicePaths.has(p)) identityByPath.delete(p)
         return devices
     } catch (err) {
         log.error('list failed:', err)

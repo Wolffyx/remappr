@@ -2,6 +2,10 @@
 import type { Transport } from '@firmware'
 import type { AvailableDevice } from '@/transport/types'
 import { registerTransport } from '@/transport/adapter/registry'
+import {
+    type HidDiscovery,
+    identifyReport,
+} from '@/transport/adapter/discovery'
 
 export interface HidFilter {
     vendorId?: number
@@ -44,20 +48,54 @@ function deviceMatchesFilters(d: HIDDevice, filters: HidFilter[]): boolean {
     })
 }
 
+/** The uid behind a granted device whose identity filter matches, read from
+ *  its identity Feature report (a read; opened and closed when it was not
+ *  open already). Undefined when there is none or it cannot be read. */
+async function grantedUid(
+    d: HIDDevice,
+    identity: HidDiscovery[],
+): Promise<string | undefined> {
+    const want = identity.find(
+        (f) =>
+            f.identityReport &&
+            (!f.vendorIds?.length || f.vendorIds.includes(d.vendorId)) &&
+            d.collections.some(
+                (c) =>
+                    (f.usagePage === undefined ||
+                        c.usagePage === f.usagePage) &&
+                    (f.usage === undefined || c.usage === f.usage),
+            ),
+    )?.identityReport
+    if (!want) return undefined
+    const wasOpen = d.opened
+    try {
+        if (!wasOpen) await d.open()
+        const view = await d.receiveFeatureReport(want.reportId)
+        return identifyReport(featurePayload(view, want.reportId, want.length))
+    } catch {
+        return undefined
+    } finally {
+        if (!wasOpen && d.opened) await d.close().catch(() => undefined)
+    }
+}
+
 export async function listGrantedDevices(
     filters: HidFilter[],
+    identity: HidDiscovery[] = [],
 ): Promise<AvailableDevice[]> {
     if (!hasWebHid()) return []
     const devices = await navigator.hid.getDevices()
     deviceRegistry.clear()
-    const result: AvailableDevice[] = []
-    devices.forEach((d, i) => {
-        if (!deviceMatchesFilters(d, filters)) return
-        const id = makeId(d, i)
-        deviceRegistry.set(id, d)
-        result.push({ id, label: deviceLabel(d) })
-    })
-    return result
+    const matched = devices
+        .map((d, i) => ({ d, id: makeId(d, i) }))
+        .filter(({ d }) => deviceMatchesFilters(d, filters))
+    return Promise.all(
+        matched.map(async ({ d, id }): Promise<AvailableDevice> => {
+            deviceRegistry.set(id, d)
+            const uid = await grantedUid(d, identity)
+            return { id, label: deviceLabel(d), ...(uid ? { uid } : {}) }
+        }),
+    )
 }
 
 async function openTransport(device: HIDDevice): Promise<Transport> {
@@ -221,11 +259,12 @@ registerTransport({
     create(ctx) {
         if (!hasWebHid()) return null
         const filters = ctx.hidFilters()
+        const identity = ctx.hidDiscoveryAll()
         return {
             label: 'HID',
             communication: 'hid',
             pick_and_connect: {
-                list: () => listGrantedDevices(filters),
+                list: () => listGrantedDevices(filters, identity),
                 connect: connectToGrantedDevice,
             },
             request_new: () => requestAndConnect(filters),

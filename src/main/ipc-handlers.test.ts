@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
         hid: link(),
         bluez: link(),
         closes: [] as string[],
+        hidFilters: null as unknown,
     }
 })
 
@@ -75,7 +76,10 @@ vi.mock('./serial', () => ({
     },
 }))
 vi.mock('./hid', () => ({
-    listHidDevices: async () => [],
+    listHidDevices: async (filters: unknown) => {
+        h.hidFilters = filters
+        return []
+    },
     listHidMice: async () => [],
     connectHidDevice: async (path: string, cb: Callbacks) => {
         if (h.hid.open) closeLink('hid', h.hid)
@@ -263,5 +267,33 @@ describe('links carry an id end to end (L4.1)', () => {
         const opening = connectHid('/dev/hidraw4')
         await Promise.all([closing, opening])
         expect(h.hid.open).toBe(true)
+    })
+})
+
+describe('HID list filters from the renderer', () => {
+    it('keeps a valid identityReport and drops a malformed one', async () => {
+        await invoke(IpcChannels.HID_LIST_DEVICES, {
+            filters: [
+                {
+                    usagePage: 0xff52,
+                    identityReport: { reportId: 0, length: 64 },
+                },
+                {
+                    usagePage: 0xff53,
+                    identityReport: { reportId: 300, length: 64 },
+                },
+                {
+                    usagePage: 0xff54,
+                    identityReport: { reportId: 0, length: 9999 },
+                },
+                { usagePage: 0xff55, identityReport: 'read everything' },
+            ],
+        })
+        expect(h.hidFilters).toEqual([
+            { usagePage: 0xff52, identityReport: { reportId: 0, length: 64 } },
+            { usagePage: 0xff53 },
+            { usagePage: 0xff54 },
+            { usagePage: 0xff55 },
+        ])
     })
 })

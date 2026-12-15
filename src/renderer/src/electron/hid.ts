@@ -14,6 +14,7 @@ import {
     linkIdOf,
 } from '../transport/adapter/ipc-adapter'
 import { registerTransport } from '../transport/adapter/registry'
+import { identifyReport } from '../transport/adapter/discovery'
 
 // pattern-check: skip — extends the existing Adapter with a feature-report member over two IPC channels, no new abstraction.
 export class ElectronHidAdapter extends IpcTransportAdapter {
@@ -71,10 +72,16 @@ export class ElectronHidAdapter extends IpcTransportAdapter {
 export async function list_devices(
     discovery: HidDiscoveryPayload,
 ): Promise<Array<AvailableDevice>> {
-    return (await window.api.invoke(
+    const listed = (await window.api.invoke(
         IpcChannels.HID_LIST_DEVICES,
         discovery,
-    )) as AvailableDevice[]
+    )) as Array<AvailableDevice & { identityReport?: number[] }>
+    return listed.map(({ identityReport, ...d }): AvailableDevice => {
+        const uid = identityReport
+            ? identifyReport(Uint8Array.from(identityReport))
+            : undefined
+        return uid ? { ...d, uid } : d
+    })
 }
 
 registerTransport({

@@ -25,6 +25,8 @@ export interface HidDiscovery {
     vendorIds?: number[]
     usagePage?: number
     usage?: number
+    /** Feature report to read while listing (adapter identify()). */
+    identityReport?: { reportId: number; length: number }
 }
 
 export interface HidFilter {
@@ -59,6 +61,9 @@ export function hidDiscoveryAll(): HidDiscovery[] {
             vendorIds: hid.vendorIds,
             usagePage: hid.usagePage,
             usage: hid.usage,
+            ...(hid.identityReport
+                ? { identityReport: hid.identityReport }
+                : {}),
         })),
     )
 }
@@ -81,4 +86,16 @@ export function hidFilters(): HidFilter[] {
         }
     }
     return out
+}
+
+// pattern-check: skip — thin lookup over the adapter registry, sibling of the
+// discovery helpers above; no firmware is named here.
+/** The uid the first adapter that recognises an identity Feature report
+ *  gives it, or undefined (not a firmware this app knows by report). */
+export function identifyReport(report: Uint8Array): string | undefined {
+    for (const adapter of adaptersByPriority()) {
+        const id = adapter.identify?.(report)
+        if (id) return id.uid
+    }
+    return undefined
 }
