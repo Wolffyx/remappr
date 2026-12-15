@@ -1,5 +1,12 @@
 // Pattern check: no GoF pattern (-) — rejected — one fallback rule as a function.
 import type { AvailableDevice } from '@/transport/types'
+import type { LinkKind } from '@/stores/userSettingsStore'
+import type { DeviceWithTransport } from './types'
+
+/** How `d` reaches its device: its transport, or a dongle it is bonded to. */
+export const linkKind = (
+    d: Pick<DeviceWithTransport, 'relay' | 'transport'>,
+): LinkKind => (d.relay ? 'dongle' : d.transport.communication)
 
 /**
  * The key per-device state is stored under (snapshots, auto-connect, profile

@@ -64,6 +64,61 @@ describe('a link whose uid was told after connecting (BLE)', () => {
     })
 })
 
+describe('a dongle listing its nodes (usb-ids plan §12.6)', () => {
+    const dongle = (): AvailableDevice => ({
+        id: '/dev/hidraw8',
+        label: 'Dongle',
+        uid: 'dd',
+        nodes: [
+            { uid: 'aa', kind: 'keyboard', online: true, secured: true },
+            { uid: 'bb', kind: 'mouse', online: false, secured: false },
+        ],
+    })
+
+    it('lists each node as a device, the dongle as a receiver', async () => {
+        const list = await listDevices([transport('hid', [dongle()])])
+        expect(
+            list.map((d) => [d.device.id, d.device.label, !!d.receiver]),
+        ).toEqual([
+            ['/dev/hidraw8', 'Dongle', true],
+            ['/dev/hidraw8#aa', 'Keyboard', false],
+            ['/dev/hidraw8#bb', 'Mouse', false],
+        ])
+        expect(list[1].relay).toEqual({
+            parent: dongle(),
+            online: true,
+            secured: true,
+        })
+        expect(list[1].device.uid).toBe('aa')
+    })
+
+    it('merges a node with its own link, which leads; a pin can pick the dongle', async () => {
+        const links = (): TransportFactory[] => [
+            transport('hid', [
+                dongle(),
+                { id: '/dev/hidraw3', label: 'Kbd', uid: 'aa' },
+            ]),
+        ]
+        const kbd = (await listDevices(links())).find(
+            (d) => d.device.uid === 'aa',
+        )
+        expect(kbd?.device.id).toBe('/dev/hidraw3')
+        expect(kbd?.others?.map((o) => o.device.id)).toEqual([
+            '/dev/hidraw8#aa',
+        ])
+
+        useUserSettingsStore.getState().setPreferredLink('aa', 'dongle')
+        try {
+            const pinned = (await listDevices(links())).find(
+                (d) => d.device.uid === 'aa',
+            )
+            expect(pinned?.device.id).toBe('/dev/hidraw8#aa')
+        } finally {
+            useUserSettingsStore.getState().setPreferredLink('aa', null)
+        }
+    })
+})
+
 describe('a pinned link leads (usb-ids plan Q17)', () => {
     const links = (): TransportFactory[] => [
         transport('ble', [{ id: 'ble-1', label: 'Kbd (BLE)', uid: 'aa' }]),

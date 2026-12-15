@@ -127,7 +127,7 @@ export async function listGrantedDevices(
         granted.map(({ d, id }) => grantedDiag(d, id, identity)),
     )
     lastDiagnostics = diags
-    return granted.flatMap(({ d, id }, i): AvailableDevice[] => {
+    const listed = granted.flatMap(({ d, id }, i): AvailableDevice[] => {
         if (!deviceMatchesFilters(d, filters)) return []
         deviceRegistry.set(id, d)
         const report = diags[i].identityReport
@@ -136,7 +136,14 @@ export async function listGrantedDevices(
             : undefined
         return [{ id, label: deviceLabel(d), ...known }]
     })
+    liveListed = listed.some((d) => d.nodes)
+    return listed
 }
+
+// A listed device's identity lists nodes (a dongle): list again on a timer, so
+// a node coming or going shows (WebHID has no event for it).
+let liveListed = false
+const LIVE_POLL_MS = 2_000
 
 async function openTransport(device: HIDDevice): Promise<Transport> {
     const { writable: responseWritable, readable } = new TransformStream<
@@ -287,7 +294,11 @@ export function onDevicesChanged(cb: () => void): () => void {
     const handler = (): void => cb()
     navigator.hid.addEventListener('connect', handler)
     navigator.hid.addEventListener('disconnect', handler)
+    const timer = setInterval(() => {
+        if (liveListed) cb()
+    }, LIVE_POLL_MS)
     return () => {
+        clearInterval(timer)
         navigator.hid.removeEventListener('connect', handler)
         navigator.hid.removeEventListener('disconnect', handler)
     }

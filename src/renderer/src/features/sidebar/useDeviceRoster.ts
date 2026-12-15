@@ -6,7 +6,7 @@ import { DEMO_DEVICES, type DemoDeviceId } from '@firmware'
 import type { DeviceForm, DeviceKind } from '@firmware/devices/types'
 import type { NodeView } from '@firmware/service'
 import { getTransports, subscribeToTransportChanges } from '@/lib/transports'
-import { FORM_LABEL } from '@/lib/devices/labels'
+import { DEVICE_KIND_LABEL, FORM_LABEL } from '@/lib/devices/labels'
 import { switchToDevice } from '@/features/connection/connectTransport'
 import { listDevices } from '@/features/connection/listDevices'
 import { deviceKey } from '@/features/connection/deviceKey'
@@ -48,16 +48,14 @@ const NODE_KIND: Readonly<Record<DeviceKind, RosterKind>> = {
     dongle: 'other',
 }
 
-const NODE_LABEL: Readonly<Record<DeviceKind, string>> = {
-    keyboard: 'Keyboard',
-    mouse: 'Mouse',
-    joystick: 'Joystick',
-    dongle: 'Dongle',
-}
-
 const USB: RosterGroup = { id: 'usb', label: 'USB', kind: 'direct' }
 const BLE: RosterGroup = { id: 'ble', label: 'Bluetooth', kind: 'direct' }
 const DEMO: RosterGroup = { id: 'demo', label: 'Demo devices', kind: 'demo' }
+const VIA_DONGLE: RosterGroup = {
+    id: 'via-dongle',
+    label: 'Via dongle',
+    kind: 'dongle',
+}
 
 /** The devices this computer can connect to now, refreshed when one is
  *  plugged in or removed. Lists nothing while `enabled` is false. */
@@ -207,35 +205,57 @@ export function useDeviceRoster(): {
         }
         const name = deviceName?.trim() || service.deviceInfo.name || 'Device'
         const selfId = currentId ?? matchListed(listed, name, communication)
+        // The node shown through its dongle, when it was opened as a listed
+        // device (usb-ids plan §12.6): its dongle is the receiver under it.
+        const shownRelay = listed.find((d) => d.relay && d.device.id === selfId)
         const out: RosterEntry[] = listed.map((d) => {
             const key = deviceKey(d.device)
             const { icon, label, kind } = describe(d, snapshots[key])
-            const current = d.device.id === selfId
-            const via = d.transport.isWireless ? 'Bluetooth' : 'USB'
+            // A node opened as a listed device stays its own entry; a dongle
+            // whose node view is open is the parent to go back to.
+            const current = d.relay
+                ? d.device.id === selfId
+                : d.device.id === selfId ||
+                  d.device.id === shownRelay?.relay?.parent.id
+            const shown = current && (!!d.relay || !parentService)
+            const via = d.relay
+                ? 'via dongle'
+                : d.transport.isWireless
+                  ? 'Bluetooth'
+                  : 'USB'
             return {
                 key: `dev:${key}`,
                 name: memory[key]?.nickname ?? d.device.label,
-                detail: `${label} · ${via}`,
+                detail: `${d.receiver ? 'Receiver' : label} · ${via}`,
                 icon,
                 kind,
-                group: d.transport.isWireless ? BLE : USB,
-                online: true,
-                active: current && !parentService,
-                ...(current && !parentService && battery ? { battery } : {}),
+                group: d.relay
+                    ? VIA_DONGLE
+                    : d.transport.isWireless
+                      ? BLE
+                      : USB,
+                online: d.relay ? d.relay.secured : true,
+                active: shown,
+                ...(shown && battery ? { battery } : {}),
                 open: async (): Promise<void> => {
-                    if (current && parentService) return returnToParent()
+                    if (current && !shown) return returnToParent()
                     if (current) return
                     await switchToDevice(d)
                 },
             }
         })
+        const relayKeys = new Set(
+            listed
+                .filter((d) => d.relay)
+                .map((d) => `dev:${deviceKey(d.device)}`),
+        )
         const dongleGroup: RosterGroup = {
             id: `dongle:${dongleId}`,
             label: dongleName,
             kind: 'dongle',
         }
         for (const n of nodes) {
-            const kindLabel = n.kind ? NODE_LABEL[n.kind] : 'Node'
+            const kindLabel = n.kind ? DEVICE_KIND_LABEL[n.kind] : 'Node'
             const active = n.id === activeNodeId
             const nodeBattery =
                 active && battery
@@ -249,7 +269,16 @@ export function useDeviceRoster(): {
                 ? out.findIndex((e) => e.key === `dev:${n.uid}`)
                 : -1
             if (i >= 0) {
-                out[i] = withDongleLink(out[i], n.secured, active, nodeBattery)
+                const merged = withDongleLink(
+                    out[i],
+                    n.secured,
+                    active,
+                    nodeBattery,
+                )
+                // A node listed through this dongle already says so.
+                out[i] = relayKeys.has(out[i].key)
+                    ? { ...merged, detail: out[i].detail }
+                    : merged
                 continue
             }
             out.push({

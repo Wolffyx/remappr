@@ -159,6 +159,10 @@ type IdentityRead = Pick<
 // renderer lists again on every hotplug), never re-read while it stays.
 const identityByPath = new Map<string, IdentityRead>()
 
+// Listed paths whose identity changes while they stay (a dongle listing its
+// nodes), with the report to read: the hotplug poll re-reads them.
+let livePaths = new Map<string, { reportId: number; length: number }>()
+
 // What the last listing saw, for the diagnostics panel.
 let lastDiagnostics: HidInterfaceDiag[] = []
 
@@ -219,10 +223,29 @@ export function lastHidDiagnostics(): HidInterfaceDiag[] {
     return lastDiagnostics
 }
 
+/** Re-read each live path's identity; true when one changed since it was
+ *  listed (a node of a dongle came or went). */
+function liveIdentityChanged(mod: NodeHidModule): boolean {
+    let changed = false
+    for (const [path, want] of livePaths) {
+        const fresh = readIdentityUncached(mod, path, want)
+        const seen = identityByPath.get(path)
+        if (
+            fresh.identity === 'read' &&
+            fresh.identityReport?.join() !== seen?.identityReport?.join()
+        ) {
+            identityByPath.set(path, fresh)
+            changed = true
+        }
+    }
+    return changed
+}
+
 // pattern-check: skip — signature change (single filter → filter array) on an
 // existing function; match-any enumeration, no GoF abstraction.
 export async function listHidDevices(
     filters: HidDiscoveryFilter[],
+    live: readonly string[] = [],
 ): Promise<HidDeviceInfo[]> {
     const mod = await loadNodeHid()
     if (!mod) return []
@@ -230,6 +253,7 @@ export async function listHidDevices(
         const all = mod.devices()
         const devices: HidDeviceInfo[] = []
         const diags: HidInterfaceDiag[] = []
+        const nextLive = new Map<string, { reportId: number; length: number }>()
         for (const d of all) {
             if (!d.path) continue
             // Match-any across every registered firmware family's filter (an
@@ -244,6 +268,10 @@ export async function listHidDevices(
                     : filters.find(
                           (f) => f.identityReport && matchesFilter(d, f),
                       )?.identityReport
+            if (want && live.includes(d.path)) {
+                identityByPath.delete(d.path) // read it fresh
+                nextLive.set(d.path, want)
+            }
             const read: IdentityRead = want
                 ? readIdentityReport(mod, d.path, want)
                 : { identity: 'not-asked' }
@@ -271,6 +299,7 @@ export async function listHidDevices(
             })
         }
         lastDiagnostics = diags
+        livePaths = nextLive
         knownDevicePaths = new Set(devices.map((d) => d.id))
         for (const p of identityByPath.keys())
             if (!knownDevicePaths.has(p)) identityByPath.delete(p)
@@ -493,7 +522,8 @@ export function startHidDevicePolling(
             return
         }
         if (stopped) return
-        const changed = last !== null && fp !== last
+        const changed =
+            (last !== null && fp !== last) || liveIdentityChanged(mod)
         last = fp
         if (!changed) return
         for (const w of getWindows()) {

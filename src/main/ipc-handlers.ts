@@ -267,7 +267,13 @@ export function registerIpcHandlers(getWindows: () => BrowserWindow[]): void {
 
     ipcMain.handle(IpcChannels.HID_LIST_DEVICES, async (_, arg: unknown) => {
         const filters = parseHidDiscovery(arg)
-        return await listHidDevices(filters)
+        const live = (arg as { live?: unknown } | null)?.live
+        return await listHidDevices(
+            filters,
+            Array.isArray(live)
+                ? live.filter((p): p is string => typeof p === 'string')
+                : [],
+        )
     })
 
     ipcMain.handle(IpcChannels.HID_LIST_MICE, async () => await listHidMice())

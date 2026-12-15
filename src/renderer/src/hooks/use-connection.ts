@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Transport } from '@firmware'
 import { UserCancelledError } from '@firmware'
-import { reportConnectError } from '@/features/connection/connectTransport'
+import {
+    reportConnectError,
+    switchToDevice,
+} from '@/features/connection/connectTransport'
 import { listDevices } from '@/features/connection/listDevices'
 import type { AvailableDevice, TransportFactory } from '@/transport/types'
 import { ensureFirmwareClientsLoaded } from '@/transport/adapter/firmwareClients'
@@ -144,6 +147,12 @@ export function useConnection(
             setConnectingDeviceId(device.id)
             setStatus(device.id, 'connecting')
             try {
+                // A node behind a dongle opens through it (usb-ids plan §12.6).
+                if (target.relay) {
+                    if (!(await switchToDevice(target)))
+                        setStatus(device.id, 'available')
+                    return
+                }
                 await ensureFirmwareClientsLoaded()
                 const rpc = await transport.pick_and_connect!.connect(device)
                 useConnectionStore.getState().setLastConnectedDevice(device)

@@ -35,6 +35,7 @@ class FakeHid extends EventEmitter {
     }
 
     getFeatureReport(reportId: number, length: number): number[] {
+        if (fake.report) return [reportId, ...fake.report]
         return [reportId, ...Array.from({ length: length - 1 }, (_, i) => i)]
     }
 
@@ -51,6 +52,8 @@ const fake = vi.hoisted(() => ({
     asyncCalls: 0,
     // Set to hold every devicesAsync() call open until released.
     gate: null as Promise<void> | null,
+    // Feature report bytes to answer instead of the counting default.
+    report: null as number[] | null,
 }))
 
 vi.mock('node-hid', () => ({
@@ -283,6 +286,56 @@ describe('identity report while listing (usb-ids plan §12)', () => {
         await listHidDevices([FILTER])
         expect(fake.opened.length).toBeGreaterThanOrEqual(1)
         expect(fake.opened.every((h) => h.writes.length === 0)).toBe(true) // never written
+    })
+})
+
+describe('a live identity (a dongle listing its nodes, usb-ids plan §12.6)', () => {
+    const DONGLE_IF = { ...KEYBOARD, path: '/dev/hidraw7', usagePage: 0xff52 }
+    const FILTER = {
+        usagePage: 0xff52,
+        identityReport: { reportId: 0, length: 4 },
+    }
+    const sent: unknown[][] = []
+    const win = {
+        isDestroyed: () => false,
+        webContents: { send: (...a: unknown[]) => void sent.push(a) },
+    }
+    let stop: () => void = () => undefined
+
+    beforeEach(() => {
+        vi.useFakeTimers()
+        sent.length = 0
+        fake.gate = null
+        fake.devices = [DONGLE_IF]
+        fake.report = [1, 1, 1, 1]
+    })
+    afterEach(() => {
+        stop()
+        fake.report = null
+        vi.useRealTimers()
+    })
+
+    it('is read fresh on every listing that names it', async () => {
+        await listHidDevices([FILTER], [DONGLE_IF.path])
+        fake.report = [2, 2, 2, 2]
+        const again = await listHidDevices([FILTER], [DONGLE_IF.path])
+        expect(again[0].identityReport).toEqual([2, 2, 2, 2])
+        fake.report = [3, 3, 3, 3]
+        const cached = await listHidDevices([FILTER])
+        expect(cached[0].identityReport).toEqual([2, 2, 2, 2]) // not live: cached
+    })
+
+    it('makes the poll report a change when it changes, and only then', async () => {
+        await listHidDevices([FILTER], [DONGLE_IF.path])
+        stop = startHidDevicePolling(() => [win as never], 2000)
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(sent).toEqual([]) // same device set, same identity
+
+        fake.report = [9, 9, 9, 9] // a node came or went
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(sent).toEqual([[IpcEvents.HID_DEVICES_CHANGED]])
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(sent).toHaveLength(1)
     })
 })
 

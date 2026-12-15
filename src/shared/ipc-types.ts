@@ -25,6 +25,10 @@ export interface HidDiscoveryFilter {
  *  registered firmware families (Remappr, QMK/VIA, Keychron, …) surface at once. */
 export interface HidDiscoveryPayload {
     filters: HidDiscoveryFilter[]
+    /** Paths whose identity changes while listed (a dongle listing its
+     *  nodes): read fresh on every listing, and re-read by the hotplug poll,
+     *  which reports a change like a plug. */
+    live?: string[]
 }
 
 // pattern-check: skip — flat IPC DTO, no behavior

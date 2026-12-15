@@ -39,6 +39,8 @@ export interface DeviceCardProps {
     links?: { value: string; label: string }[]
     link?: string
     onLinkChange?: (link: string) => void
+    /** One short line beside the name, e.g. how a node behind a dongle is reached. */
+    note?: string
 }
 
 // pattern-check: skip — StatusBadge + STATUS_CONFIG moved verbatim to sibling file
@@ -74,6 +76,7 @@ export function DeviceCard({
     links,
     link = '',
     onLinkChange,
+    note,
 }: DeviceCardProps): JSX.Element {
     const isConnecting = status === 'connecting'
     const isConnected = status === 'connected'
@@ -144,6 +147,11 @@ export function DeviceCard({
                     <p className="font-semibold truncate text-foreground">
                         {name}
                     </p>
+                    {note && (
+                        <span className="text-xs text-muted-foreground truncate">
+                            {note}
+                        </span>
+                    )}
                     {canRename && onRename && (
                         <Button
                             variant="ghost"

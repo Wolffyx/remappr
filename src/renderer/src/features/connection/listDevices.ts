@@ -2,20 +2,53 @@
 import type { TransportFactory } from '@/transport/types'
 import { ensureFirmwareClientsLoaded } from '@/transport/adapter/firmwareClients'
 import { mergeByUid } from '@firmware/linkMerge'
-import useUserSettingsStore from '@/stores/userSettingsStore'
+import useUserSettingsStore, { type LinkKind } from '@/stores/userSettingsStore'
+import { DEVICE_KIND_LABEL } from '@/lib/devices/labels'
 import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
-import { linkKey } from './deviceKey'
+import { linkKey, linkKind } from './deviceKey'
 import type { DeviceWithTransport } from './types'
 import { rememberListedDevices } from './rememberDevices'
 
 /** Preferred link per device (usb-ids plan Q17): the link the user pinned
- *  for the device, then USB, then BLE, then the rest. */
-const LINK_RANK: Record<string, number> = { hid: 0, ble: 1, serial: 2 }
+ *  for the device, then USB, then BLE, then serial, then through a dongle. */
+const LINK_RANK: Record<LinkKind, number> = {
+    hid: 0,
+    ble: 1,
+    serial: 2,
+    dongle: 3,
+}
 export function linkRank(d: DeviceWithTransport): number {
     const uid = d.device.uid
     const pin = uid && useUserSettingsStore.getState().preferredLinks[uid]
-    if (pin === d.transport.communication) return -1
-    return LINK_RANK[d.transport.communication] ?? 3
+    const kind = linkKind(d)
+    if (pin === kind) return -1
+    return LINK_RANK[kind]
+}
+
+/** A listed dongle as its receiver entry followed by one device per node it
+ *  lists (usb-ids plan §12.6); any other link as it is. */
+export function withNodeLinks(d: DeviceWithTransport): DeviceWithTransport[] {
+    const nodes = d.device.nodes
+    if (!nodes?.length) return [d]
+    return [
+        { ...d, receiver: true },
+        ...nodes.map(
+            (n): DeviceWithTransport => ({
+                device: {
+                    id: `${d.device.id}#${n.uid}`,
+                    label: n.kind ? DEVICE_KIND_LABEL[n.kind] : 'Device',
+                    uid: n.uid,
+                },
+                transport: d.transport,
+                status: 'available',
+                relay: {
+                    parent: d.device,
+                    online: n.online,
+                    secured: n.secured,
+                },
+            }),
+        ),
+    ]
 }
 
 /** Every device the listable transports (the ones that can list and pick)
@@ -56,7 +89,7 @@ export async function listDevices(
         }),
     )
     const devices = mergeByUid(
-        results.flat(),
+        results.flat().flatMap(withNodeLinks),
         (d) => d.device.uid,
         linkRank,
     ).map(
