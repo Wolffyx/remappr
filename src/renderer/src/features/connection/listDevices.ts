@@ -3,6 +3,7 @@ import type { TransportFactory } from '@/transport/types'
 import { ensureFirmwareClientsLoaded } from '@/transport/adapter/firmwareClients'
 import { mergeByUid } from '@firmware/linkMerge'
 import type { DeviceWithTransport } from './types'
+import { rememberListedDevices } from './rememberDevices'
 
 /** Preferred link per device (usb-ids plan Q17): USB, then BLE, then the rest. */
 const LINK_RANK: Record<string, number> = { hid: 0, ble: 1, serial: 2 }
@@ -12,7 +13,9 @@ const linkRank = (d: DeviceWithTransport): number =>
 /** Every device the listable transports (the ones that can list and pick)
  *  offer now, one entry per physical device: links whose firmware gave the
  *  same identity uid merge, the preferred one leading (`others` holds the
- *  rest). A transport that fails to list is logged and left out. */
+ *  rest). A transport that fails to list is logged and left out. A device
+ *  with a uid has its stored state moved to the uid and its links recorded
+ *  (rememberListedDevices). */
 export async function listDevices(
     transports: TransportFactory[],
 ): Promise<DeviceWithTransport[]> {
@@ -41,8 +44,14 @@ export async function listDevices(
             }
         }),
     )
-    return mergeByUid(results.flat(), (d) => d.device.uid, linkRank).map(
+    const devices = mergeByUid(
+        results.flat(),
+        (d) => d.device.uid,
+        linkRank,
+    ).map(
         ({ primary, others }): DeviceWithTransport =>
             others.length ? { ...primary, others } : primary,
     )
+    rememberListedDevices(devices)
+    return devices
 }

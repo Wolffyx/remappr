@@ -77,10 +77,10 @@ export async function list_devices(
         discovery,
     )) as Array<AvailableDevice & { identityReport?: number[] }>
     return listed.map(({ identityReport, ...d }): AvailableDevice => {
-        const uid = identityReport
+        const id = identityReport
             ? identifyReport(Uint8Array.from(identityReport))
             : undefined
-        return uid ? { ...d, uid } : d
+        return id ? { ...d, ...id } : d
     })
 }
 
