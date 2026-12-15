@@ -6,11 +6,26 @@
 // refused and shown under the field.
 import { useState } from 'react'
 
+import type {
+    CanonAction,
+    CanonMacroStep,
+    CanonTapDanceStep,
+} from '@firmware/config/types'
+
+import useConnectionStore from '@/stores/connectionStore'
 import useKeymapStore from '@/stores/keymapStore'
-import { cn } from '@/lib/cn'
 
 import type { BehaviorEditingApi, BehaviorEntity } from './api'
 import { HexChip } from '@/features/dynamic/_shared/EntryCard'
+import {
+    ActionEditor,
+    ActionPairEditor,
+    StepsEditor,
+    TapsEditor,
+    type ActionContext,
+} from './ActionEditor'
+import { buttonsOf } from './buttons'
+import { Chips, DraftInput, INPUT } from './controls'
 import {
     FIELDS,
     FLAVORS,
@@ -26,17 +41,36 @@ interface Props {
     api: BehaviorEditingApi
     entity: BehaviorEntity
     writable: boolean
+    /** Macro steps are edited in the device's fixed-slot macro editor. */
+    legacySteps?: boolean
 }
 
 type Value = Record<string, unknown>
 
-const INPUT =
-    'w-full rounded-md border bg-secondary px-2 py-1.5 text-control outline-none focus:border-primary disabled:opacity-60'
-
-export function EntryForm({ api, entity, writable }: Props): JSX.Element {
-    const layers = useKeymapStore(
-        (s) => s.keymap?.layers.map((l) => l.name || `Layer ${l.id}`) ?? [],
-    )
+export function EntryForm({
+    api,
+    entity,
+    writable,
+    legacySteps = false,
+}: Props): JSX.Element {
+    // Select the store's own array (a stable reference) and derive names
+    // here: a selector returning a fresh array re-renders forever.
+    const keymapLayers = useKeymapStore((s) => s.keymap?.layers)
+    const service = useConnectionStore((s) => s.service)
+    const buttons = buttonsOf(service)
+    // A mouse or joystick names the layers of its own button keymap.
+    const layers = buttons
+        ? buttons.layers().map((l) => l.name)
+        : (keymapLayers?.map((l) => l.name || `Layer ${l.id}`) ?? [])
+    const ctx: ActionContext = {
+        layers,
+        refs: {
+            macros: api.list('macros').map((e) => e.value.id),
+            tapDances: api.list('tapDances').map((e) => e.value.id),
+            modMorphs: api.list('modMorphs').map((e) => e.value.id),
+            holdTaps: api.list('holdTaps').map((e) => e.value.id),
+        },
+    }
     const [error, setError] = useState<{ key: string; msg: string } | null>(
         null,
     )
@@ -67,6 +101,13 @@ export function EntryForm({ api, entity, writable }: Props): JSX.Element {
                     field={f}
                     value={value[f.key]}
                     layers={layers}
+                    ctx={ctx}
+                    self={
+                        entity.ref.collection === 'macros'
+                            ? entity.label
+                            : undefined
+                    }
+                    legacySteps={legacySteps}
                     disabled={!editable}
                     error={error?.key === f.key ? error.msg : undefined}
                     onChange={(next) => put(f.key, next)}
@@ -76,21 +117,23 @@ export function EntryForm({ api, entity, writable }: Props): JSX.Element {
     )
 }
 
-function FieldRow({
-    field,
-    value,
-    layers,
-    disabled,
-    error,
-    onChange,
-}: {
+interface InputProps {
     field: Field
     value: unknown
     layers: readonly string[]
+    ctx: ActionContext
+    /** The macro being edited, which its own steps may not run. */
+    self?: string
+    legacySteps: boolean
     disabled: boolean
-    error?: string
     onChange: (next: unknown) => void
-}): JSX.Element {
+}
+
+function FieldRow({
+    error,
+    ...input
+}: InputProps & { error?: string }): JSX.Element {
+    const { field } = input
     const id = `be-${field.key}`
     return (
         <>
@@ -98,14 +141,7 @@ function FieldRow({
                 {field.label}
             </label>
             <div className="min-w-0">
-                <FieldInput
-                    id={id}
-                    field={field}
-                    value={value}
-                    layers={layers}
-                    disabled={disabled}
-                    onChange={onChange}
-                />
+                <FieldInput id={id} {...input} />
                 {error && (
                     <p className="mt-0.5 text-caption text-danger" role="alert">
                         {error}
@@ -121,16 +157,12 @@ function FieldInput({
     field,
     value,
     layers,
+    ctx,
+    self,
+    legacySteps,
     disabled,
     onChange,
-}: {
-    id: string
-    field: Field
-    value: unknown
-    layers: readonly string[]
-    disabled: boolean
-    onChange: (next: unknown) => void
-}): JSX.Element {
+}: InputProps & { id: string }): JSX.Element {
     switch (field.type) {
         case 'text':
             return (
@@ -280,11 +312,50 @@ function FieldInput({
                     onChange={(v) => onChange(v)}
                 />
             )
-        case 'readonly':
+        case 'action':
             return (
+                <ActionEditor
+                    id={id}
+                    value={value as CanonAction | undefined}
+                    ctx={ctx}
+                    disabled={disabled}
+                    onChange={onChange}
+                />
+            )
+        case 'actionPair':
+            return (
+                <ActionPairEditor
+                    id={id}
+                    value={value as [CanonAction, CanonAction] | undefined}
+                    ctx={ctx}
+                    disabled={disabled}
+                    onChange={onChange}
+                />
+            )
+        case 'taps':
+            return (
+                <TapsEditor
+                    id={id}
+                    value={value as CanonTapDanceStep[] | undefined}
+                    ctx={ctx}
+                    disabled={disabled}
+                    onChange={onChange}
+                />
+            )
+        case 'steps':
+            // The fixed-slot editor ("Edit steps") owns them where it exists.
+            return legacySteps ? (
                 <span id={id} className="text-control text-muted-foreground">
                     {summarize(value)}
                 </span>
+            ) : (
+                <StepsEditor
+                    id={id}
+                    value={value as CanonMacroStep[] | undefined}
+                    macros={ctx.refs.macros.filter((m) => m !== self)}
+                    disabled={disabled}
+                    onChange={onChange}
+                />
             )
     }
 }
@@ -296,103 +367,4 @@ function withCurrent(
     current: readonly string[],
 ): string[] {
     return [...options, ...current.filter((c) => !options.includes(c))]
-}
-
-function Chips({
-    id,
-    options,
-    picked,
-    disabled,
-    onChange,
-}: {
-    id: string
-    options: readonly string[]
-    picked: readonly string[]
-    disabled: boolean
-    onChange: (next: string[]) => void
-}): JSX.Element {
-    return (
-        <div id={id} role="group" className="flex flex-wrap gap-1">
-            {options.map((o) => {
-                const on = picked.includes(o)
-                return (
-                    <button
-                        key={o}
-                        type="button"
-                        aria-pressed={on}
-                        disabled={disabled}
-                        onClick={() =>
-                            onChange(
-                                on
-                                    ? picked.filter((p) => p !== o)
-                                    : [...picked, o],
-                            )
-                        }
-                        className={cn(
-                            'rounded-md border px-2 py-0.5 text-caption',
-                            on
-                                ? 'border-primary bg-primary/15 text-foreground'
-                                : 'text-muted-foreground',
-                        )}
-                    >
-                        {o}
-                    </button>
-                )
-            })}
-        </div>
-    )
-}
-
-/** Text input that writes on blur or Enter; `commit` returns an error to
- *  show, or null. Escape restores the saved value. */
-function DraftInput({
-    id,
-    value,
-    placeholder,
-    disabled,
-    commit,
-}: {
-    id: string
-    value: string
-    placeholder?: string
-    disabled: boolean
-    commit: (text: string) => string | null
-}): JSX.Element {
-    const [draft, setDraft] = useState<string | null>(null)
-    const [err, setErr] = useState<string | null>(null)
-    const done = (): void => {
-        if (draft === null) return
-        const t = draft.trim()
-        if (t === value) return setDraft(null)
-        const e = commit(t)
-        setErr(e)
-        if (!e) setDraft(null)
-    }
-    return (
-        <>
-            <input
-                id={id}
-                className={INPUT}
-                value={draft ?? value}
-                placeholder={placeholder}
-                disabled={disabled}
-                spellCheck={false}
-                aria-invalid={!!err}
-                onChange={(e) => setDraft(e.currentTarget.value)}
-                onBlur={done}
-                onKeyDown={(e) => {
-                    if (e.key === 'Enter') done()
-                    if (e.key === 'Escape') {
-                        setDraft(null)
-                        setErr(null)
-                    }
-                }}
-            />
-            {err && (
-                <p className="mt-0.5 text-caption text-danger" role="alert">
-                    {err}
-                </p>
-            )}
-        </>
-    )
 }

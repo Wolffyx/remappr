@@ -9,17 +9,17 @@ import { useState } from 'react'
 import { ArrowLeft, Sliders } from 'lucide-react'
 
 import type { KeyboardService } from '@firmware'
-import useAdvancedSheetStore from '@/stores/advancedSheetStore'
+import useAdvancedSheetStore, {
+    type AdvancedSheetSection,
+} from '@/stores/advancedSheetStore'
 import { Button } from '@/ui/button'
 import { DockShell } from '@/ui/dock-shell'
 
 import { MacrosTab } from '@/features/dynamic/tabs/MacrosTab'
 
-import {
-    COLLECTION_LABEL,
-    type BehaviorCollection,
-    type BehaviorEditingApi,
-} from './api'
+import { COLLECTION_LABEL, type BehaviorEditingApi } from './api'
+import { buttonsOf } from './buttons'
+import { ButtonMapPanel } from './ButtonMapPanel'
 import { CollectionPanel } from './CollectionPanel'
 import { visibleCollections } from './collections'
 
@@ -38,28 +38,36 @@ export function BehaviorSheet({ service, api, onClose }: Props): JSX.Element {
         api.collections(),
         (i) => api.list(i.collection).length,
     )
-    const ids = infos.map((i) => i.collection)
-    const active = (ids as string[]).includes(section)
-        ? (section as BehaviorCollection)
-        : ids[0]
+    // A mouse or joystick with an engine also maps its buttons by layer.
+    const buttons = buttonsOf(service)
+    const ids: string[] = [
+        ...(buttons ? ['buttons'] : []),
+        ...infos.map((i) => i.collection),
+    ]
+    const active = ids.includes(section) ? section : ids[0]
     const info = infos.find((i) => i.collection === active)
 
     return (
         <DockShell
             icon={Sliders}
             title="Saved behaviors"
-            tabs={infos.map((i) => ({
-                id: i.collection,
-                label: `${COLLECTION_LABEL[i.collection].many} ${api.list(i.collection).length}`,
-            }))}
+            tabs={[
+                ...(buttons ? [{ id: 'buttons', label: 'Buttons' }] : []),
+                ...infos.map((i) => ({
+                    id: i.collection,
+                    label: `${COLLECTION_LABEL[i.collection].many} ${api.list(i.collection).length}`,
+                })),
+            ]}
             active={active ?? 'macros'}
             onTab={(id) => {
                 setSteps(null)
-                setSection(id)
+                setSection(id as AdvancedSheetSection)
             }}
             onClose={onClose}
         >
-            {!info ? (
+            {buttons && active === 'buttons' ? (
+                <ButtonMapPanel service={service} buttons={buttons} api={api} />
+            ) : !info ? (
                 <p className="text-control text-muted-foreground">
                     This device has no behaviors to edit.
                 </p>

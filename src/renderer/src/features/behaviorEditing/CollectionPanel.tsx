@@ -306,6 +306,7 @@ export function CollectionPanel({
                             api={api}
                             entity={entity}
                             writable={can(info, 'update')}
+                            legacySteps={!!onEditSteps}
                         />
                     </>
                 ) : (

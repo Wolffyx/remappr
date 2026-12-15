@@ -241,8 +241,7 @@ describe('fields', () => {
         for (const c of all) {
             const v = blankValue(c) as unknown as Record<string, unknown>
             for (const f of FIELDS[c])
-                if (f.type !== 'readonly' && f.key in v)
-                    expect(v[f.key]).not.toBeNull()
+                if (f.key in v) expect(v[f.key]).not.toBeNull()
         }
         // fresh copies: editing one never touches the next
         const a = blankValue('combos')

@@ -18,6 +18,8 @@ export type AdvancedSheetSection =
     | 'macros'
     // A behaviorEditing collection, on a device whose adapter has the facade.
     | BehaviorCollection
+    // A mouse or joystick's layered button map.
+    | 'buttons'
 
 interface AdvancedSheetState {
     open: boolean

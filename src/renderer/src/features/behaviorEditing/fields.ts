@@ -17,8 +17,14 @@ export type Field =
     | { key: string; label: string; type: 'mods' }
     | { key: string; label: string; type: 'positions' }
     | { key: string; label: string; type: 'usage' }
-    /** Edited in the key picker's own editor (macro steps, actions). */
-    | { key: string; label: string; type: 'readonly' }
+    /** A CanonAction (ActionEditor). */
+    | { key: string; label: string; type: 'action' }
+    /** A mod-morph's [normal, while held] pair. */
+    | { key: string; label: string; type: 'actionPair' }
+    /** A tap dance's ordered taps. */
+    | { key: string; label: string; type: 'taps' }
+    /** A macro's steps (the fixed-slot editor's, when the device has one). */
+    | { key: string; label: string; type: 'steps' }
 
 export const FLAVORS = [
     'hold-preferred',
@@ -31,12 +37,12 @@ export const FIELDS: Record<BehaviorCollection, readonly Field[]> = {
     macros: [
         { key: 'id', label: 'Name', type: 'text' },
         { key: 'description', label: 'Description', type: 'text' },
-        { key: 'steps', label: 'Steps', type: 'readonly' },
+        { key: 'steps', label: 'Steps', type: 'steps' },
     ],
     tapDances: [
         { key: 'id', label: 'Name', type: 'text' },
         { key: 'tappingTermMs', label: 'Tapping term', type: 'ms' },
-        { key: 'taps', label: 'Taps', type: 'readonly' },
+        { key: 'taps', label: 'Taps', type: 'taps' },
     ],
     holdTaps: [
         { key: 'id', label: 'Name', type: 'text' },
@@ -60,14 +66,14 @@ export const FIELDS: Record<BehaviorCollection, readonly Field[]> = {
         { key: 'id', label: 'Name', type: 'text' },
         { key: 'mods', label: 'While held', type: 'mods' },
         { key: 'keepMods', label: 'Keep', type: 'mods' },
-        { key: 'bindings', label: 'Sends', type: 'readonly' },
+        { key: 'bindings', label: 'Sends', type: 'actionPair' },
     ],
     combos: [
         { key: 'name', label: 'Name', type: 'text' },
         { key: 'keys', label: 'Positions', type: 'positions' },
         { key: 'timeoutMs', label: 'Timeout', type: 'ms' },
         { key: 'layers', label: 'Layers', type: 'layers' },
-        { key: 'action', label: 'Sends', type: 'readonly' },
+        { key: 'action', label: 'Sends', type: 'action' },
     ],
     keyOverrides: [
         { key: 'trigger', label: 'Trigger', type: 'key' },
@@ -80,7 +86,7 @@ export const FIELDS: Record<BehaviorCollection, readonly Field[]> = {
     ],
     leaderSequences: [
         { key: 'sequence', label: 'Sequence', type: 'keys' },
-        { key: 'action', label: 'Sends', type: 'readonly' },
+        { key: 'action', label: 'Sends', type: 'action' },
     ],
     conditionalLayers: [
         { key: 'ifLayers', label: 'While all of', type: 'layers' },
