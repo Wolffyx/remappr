@@ -6,7 +6,7 @@
 // other dynamic-entry sections; Save and Discard sit in the dock header like
 // theirs. The list is not an EntryTable: the steps need the room of a full
 // editor beside it, not a row of cells.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import {
     describeMacro,
@@ -28,6 +28,8 @@ import { BASIC_MACRO_KINDS, keyName } from './macros/macroSteps'
 interface Props {
     service: KeyboardService
     opened: boolean
+    /** Macro to open first (the behaviors list's "Edit steps"). */
+    start?: number
 }
 
 /** A macro as the tab edits it: its steps, and how it plays where the
@@ -67,7 +69,11 @@ const NOUN: Readonly<Record<string, string>> = {
     mouse: 'mouse',
 }
 
-export function MacrosTab({ service, opened }: Props): JSX.Element | null {
+export function MacrosTab({
+    service,
+    opened,
+    start,
+}: Props): JSX.Element | null {
     const api = service.macros
     const count = api?.getCount() ?? 0
     // Editable only when the adapter is not view-only AND exposes a writer. ZMK
@@ -76,7 +82,7 @@ export function MacrosTab({ service, opened }: Props): JSX.Element | null {
     const writable = !!api && !api.readonly && !!api.setMacro
     const modes = api?.getPlayMode ? api.playModes : undefined
     const keymap = useKeymapStore((s) => s.keymap)
-    const [picked, setPicked] = useState<number | null>(null)
+    const [picked, setPicked] = useState<number | null>(start ?? null)
 
     const spec = useMemo<EntrySpec<Entry>>(
         () => ({
@@ -98,6 +104,12 @@ export function MacrosTab({ service, opened }: Props): JSX.Element | null {
         [service, count, writable, modes],
     )
     const table = useEntryTable(spec, opened)
+    // A macro with no steps yet is hidden until revealed; open it anyway.
+    const { loading, reveal } = table
+    useEffect(() => {
+        if (start !== undefined && !loading) reveal(start)
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once per start, after load
+    }, [start, loading])
 
     const nameOf = (i: number): string => spec.name?.(i) ?? `Macro ${i}`
     const summaries = new Map(

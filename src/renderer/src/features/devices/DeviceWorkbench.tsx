@@ -136,8 +136,8 @@ export function DeviceWorkbench({
     const live = useLiveViewStore((s) => s.enabled) && liveFeature
     const model = loaded?.model
     const banner = !!model?.defaulted
-    // The keymap editor's macro sheet, for a device that keeps macros.
-    const macros = useFeatureAvailable('macros')
+    // The keymap editor's behaviors sheet, for a device that has one.
+    const macros = useFeatureAvailable('behaviorSheet')
     const sheetOpen = useAdvancedSheetStore((s) => s.open) && macros
     const setSheetOpen = useAdvancedSheetStore((s) => s.setOpen)
 

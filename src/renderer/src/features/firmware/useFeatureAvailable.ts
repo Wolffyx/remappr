@@ -2,6 +2,7 @@
 import type { KeyboardService } from '@firmware'
 import { supportsConfigEditing } from '@firmware/configEditing'
 import useConnectionStore from '@/stores/connectionStore'
+import { behaviorEditingOf } from '@/features/behaviorEditing/api'
 import { serviceHasFamily } from './behaviorFamily'
 
 type ServiceProbe = (s: KeyboardService) => unknown
@@ -10,6 +11,9 @@ export const FEATURE_PROBES = {
     encoders: (s) => s.encoders,
     dynamic: (s) => s.dynamic,
     macros: (s) => s.macros,
+    // The Advanced dock has something to show: fixed-slot entries, macros, or
+    // the behaviorEditing collections (on any input node, mice included).
+    behaviorSheet: (s) => s.dynamic || s.macros || behaviorEditingOf(s),
     keyTest: (s) => s.keyTest,
     wireless: (s) => s.wireless,
     rgb: (s) => s.rgb,
