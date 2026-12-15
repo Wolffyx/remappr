@@ -9,6 +9,7 @@ import useProfileBackupStore, {
 } from '@/stores/profileBackupStore'
 import useUserSettingsStore from '@/stores/userSettingsStore'
 import {
+    rememberNodeUids,
     rekeyRecord,
     rekeyRosterKeys,
     rememberListedDevices,
@@ -46,6 +47,23 @@ describe('rekeyRecord', () => {
         expect(rekeyRecord({ a: 1 }, ['a'], 'u', () => false)).toEqual({
             a: 1,
         })
+    })
+})
+
+describe('rememberNodeUids (Q21)', () => {
+    it("moves a node's pins and recents to the device key, once", () => {
+        useUserSettingsStore.setState({
+            pinnedDevices: ['node:dg:dev:0a', 'dev:x'],
+            recentDevices: ['dev:aa', 'node:dg:dev:0a'],
+        })
+        const moves = new Map([['node:dg:dev:0a', 'dev:aa']])
+        rememberNodeUids(moves)
+        const s = useUserSettingsStore.getState()
+        expect(s.pinnedDevices).toEqual(['dev:aa', 'dev:x'])
+        expect(s.recentDevices).toEqual(['dev:aa'])
+        const pinned = s.pinnedDevices
+        rememberNodeUids(moves)
+        expect(useUserSettingsStore.getState().pinnedDevices).toBe(pinned)
     })
 })
 

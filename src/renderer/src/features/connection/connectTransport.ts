@@ -21,6 +21,8 @@ import useUserSettingsStore from '@/stores/userSettingsStore'
 import { linkRank, listDevices } from './listDevices'
 import type { DeviceWithTransport } from './types'
 import { noteConnectError } from './diagnostics'
+import { linkKey } from './deviceKey'
+import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
 
 export type Communication = 'serial' | 'ble' | 'hid'
 
@@ -99,6 +101,22 @@ async function openDevice(
     }
 }
 
+/** The connected link told its uid only now (BLE cannot before connecting):
+ *  remember it for later listings, and give it to the connected device so a
+ *  drop can fail over to the device's other links. */
+function rememberLinkUid(
+    uid: string | undefined,
+    communication: Communication,
+): void {
+    const store = useConnectionStore.getState()
+    const link = store.lastConnectedDevice
+    if (!uid || !link || link.uid === uid) return
+    useDeviceMemoryStore
+        .getState()
+        .recordLinkUid(linkKey(communication, link), uid)
+    store.setLastConnectedDevice({ ...link, uid })
+}
+
 /** Show an opened device as the connected one. With its lock state known,
  *  everything up to the service landing in the store runs in one tick. */
 async function publishDevice(
@@ -116,6 +134,7 @@ async function publishDevice(
         closed = true
         void linkClosed(opened, communication)
     })
+    rememberLinkUid(opened.service.deviceInfo.uid, communication)
     store.setDeviceName(opened.service.deviceInfo.name)
     if (communication === 'serial') {
         rememberConnectedDeviceName(opened.service.deviceInfo.name)

@@ -3,6 +3,8 @@ import type { TransportFactory } from '@/transport/types'
 import { ensureFirmwareClientsLoaded } from '@/transport/adapter/firmwareClients'
 import { mergeByUid } from '@firmware/linkMerge'
 import useUserSettingsStore from '@/stores/userSettingsStore'
+import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
+import { linkKey } from './deviceKey'
 import type { DeviceWithTransport } from './types'
 import { rememberListedDevices } from './rememberDevices'
 
@@ -29,17 +31,20 @@ export async function listDevices(
     // which is populated lazily — ensure clients are loaded first.
     await ensureFirmwareClientsLoaded()
     const listable = transports.filter((t): boolean => !!t.pick_and_connect)
+    const { linkUids } = useDeviceMemoryStore.getState()
     const results = await Promise.all(
         listable.map(async (t): Promise<DeviceWithTransport[]> => {
             try {
                 const list = await t.pick_and_connect?.list()
-                return (list ?? []).map(
-                    (d): DeviceWithTransport => ({
-                        device: d,
+                return (list ?? []).map((d): DeviceWithTransport => {
+                    // A link that told its uid only once connected (BLE).
+                    const uid = d.uid ?? linkUids[linkKey(t.communication, d)]
+                    return {
+                        device: uid ? { ...d, uid } : d,
                         transport: t,
                         status: 'available',
-                    }),
-                )
+                    }
+                })
             } catch (e) {
                 console.error(
                     'Failed to list devices for transport:',

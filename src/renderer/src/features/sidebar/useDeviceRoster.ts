@@ -12,6 +12,7 @@ import { listDevices } from '@/features/connection/listDevices'
 import { deviceKey } from '@/features/connection/deviceKey'
 import { nodeKey, useNodeRoster } from '@/features/connection/nodeRoster'
 import type { DeviceWithTransport } from '@/features/connection/types'
+import { rememberNodeUids } from '@/features/connection/rememberDevices'
 import {
     connectDemo,
     useActiveDemo,
@@ -25,7 +26,12 @@ import useUserSettingsStore from '@/stores/userSettingsStore'
 import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
 import { shownBattery } from '@/features/battery/battery'
 import { useDeviceBattery } from '@/features/battery/useDeviceBattery'
-import type { RosterEntry, RosterGroup, RosterKind } from './roster'
+import {
+    withDongleLink,
+    type RosterEntry,
+    type RosterGroup,
+    type RosterKind,
+} from './roster'
 
 const FORM_KIND: Readonly<Record<DeviceForm, RosterKind>> = {
     keyboard: 'keyboard',
@@ -176,6 +182,13 @@ export function useDeviceRoster(): {
     // last good list.
     const roster = useNodeRoster(demo ? undefined : dongle?.nodes)
     const nodes = roster.nodes
+    const dongleName = dongle?.deviceInfo.name?.trim() || 'Dongle'
+    const dongleId = currentKey ?? dongleName
+    /** A node's roster key before it tells its uid (per dongle). */
+    const nodeRosterKey = useCallback(
+        (n: NodeView): string => `node:${dongleId}:${nodeKey(n)}`,
+        [dongleId],
+    )
     const refreshRoster = roster.refresh
     const refresh = useCallback((): void => {
         refreshRoster().catch((e: unknown) => {
@@ -216,8 +229,6 @@ export function useDeviceRoster(): {
                 },
             }
         })
-        const dongleName = dongle?.deviceInfo.name?.trim() || 'Dongle'
-        const dongleId = currentKey ?? dongleName
         const dongleGroup: RosterGroup = {
             id: `dongle:${dongleId}`,
             label: dongleName,
@@ -232,9 +243,18 @@ export function useDeviceRoster(): {
                     : n.battery
                       ? shownBattery(n.battery)
                       : undefined
+            // The same device listed over USB or BLE (same uid) is one entry
+            // (Q21): that link opens it, the dongle is noted as another way.
+            const i = n.uid
+                ? out.findIndex((e) => e.key === `dev:${n.uid}`)
+                : -1
+            if (i >= 0) {
+                out[i] = withDongleLink(out[i], n.secured, active, nodeBattery)
+                continue
+            }
             out.push({
-                key: `node:${dongleId}:${nodeKey(n)}`,
-                name: n.label,
+                key: n.uid ? `dev:${n.uid}` : nodeRosterKey(n),
+                name: (n.uid && memory[n.uid]?.nickname) || n.label,
                 detail: `${kindLabel} · ${nodeLink(n)}`,
                 icon: n.kind ? KIND_ICON[n.kind] : Keyboard,
                 kind: n.kind ? NODE_KIND[n.kind] : 'other',
@@ -272,10 +292,11 @@ export function useDeviceRoster(): {
         snapshots,
         memory,
         currentId,
-        currentKey,
+        dongleId,
+        dongleName,
+        nodeRosterKey,
         parentService,
         returnToParent,
-        dongle,
         nodes,
         activeNodeId,
         openNode,
@@ -283,6 +304,17 @@ export function useDeviceRoster(): {
         communication,
         battery,
     ])
+
+    // A node that told its uid keeps the pins and recents of its old key.
+    useEffect(() => {
+        rememberNodeUids(
+            new Map(
+                nodes.flatMap((n): [string, string][] =>
+                    n.uid ? [[nodeRosterKey(n), `dev:${n.uid}`]] : [],
+                ),
+            ),
+        )
+    }, [nodes, nodeRosterKey])
 
     const activeKey = entries.find((e) => e.active)?.key
     useEffect(() => {
