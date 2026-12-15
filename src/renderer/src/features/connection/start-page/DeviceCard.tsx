@@ -11,6 +11,7 @@ import {
     Usb,
     X,
 } from 'lucide-react'
+import { AppSelect } from '@/ui/app-select'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 import { cn } from '@/lib/cn'
@@ -33,6 +34,11 @@ export interface DeviceCardProps {
     onForget?: () => void
     /** Cached real base-layer layout — when present, the card shows the full preview. */
     preview?: DevicePreviewSnapshot
+    /** The device's links (usb-ids plan Q17): when given, a picker pins the
+     *  one to connect over; '' is the default rank. */
+    links?: { value: string; label: string }[]
+    link?: string
+    onLinkChange?: (link: string) => void
 }
 
 // pattern-check: skip — StatusBadge + STATUS_CONFIG moved verbatim to sibling file
@@ -65,6 +71,9 @@ export function DeviceCard({
     onRename,
     onForget,
     preview,
+    links,
+    link = '',
+    onLinkChange,
 }: DeviceCardProps): JSX.Element {
     const isConnecting = status === 'connecting'
     const isConnected = status === 'connected'
@@ -190,6 +199,31 @@ export function DeviceCard({
         </div>
     )
 
+    // Stops the card's own click and keys: the menu's events bubble here
+    // through its portal.
+    const linkPicker = links && onLinkChange && (
+        <div
+            role="presentation"
+            className="w-32"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+        >
+            <AppSelect
+                aria-label="Connect over"
+                value={link}
+                onChange={(e) => onLinkChange(e.target.value)}
+                disabled={disabled || isConnecting}
+            >
+                <option value="">Best link</option>
+                {links.map((l) => (
+                    <option key={l.value} value={l.value}>
+                        {l.label}
+                    </option>
+                ))}
+            </AppSelect>
+        </div>
+    )
+
     const connectButton = isConnected ? (
         <Button
             variant="outline"
@@ -312,7 +346,10 @@ export function DeviceCard({
                                 {previewSummary(preview)}
                             </span>
                         </div>
-                        <div className="shrink-0">{connectButton}</div>
+                        <div className="flex shrink-0 items-center gap-2">
+                            {linkPicker}
+                            {connectButton}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -362,7 +399,10 @@ export function DeviceCard({
                     </div>
                 </div>
 
-                <div className="shrink-0">{connectButton}</div>
+                <div className="flex shrink-0 items-center gap-2">
+                    {linkPicker}
+                    {connectButton}
+                </div>
             </div>
         </div>
     )

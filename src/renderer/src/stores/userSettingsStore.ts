@@ -84,6 +84,9 @@ interface UserSettingsState {
     pinnedDevices: string[]
     /** Roster keys, most recently opened first. */
     recentDevices: string[]
+    /** Per-device pinned link (usb-ids plan Q17), by identity uid: the
+     *  transport kind tried before the default USB > BLE > serial rank. */
+    preferredLinks: Record<string, 'serial' | 'ble' | 'hid'>
     seenBuilderTour: boolean
     /** Version of the last launch; a newer one on start opens "what's new".
      *  null until the first launch records it. */
@@ -112,6 +115,11 @@ interface UserSettingsState {
     setLayerList: (style: LayerListStyle) => void
     togglePinnedDevice: (key: string) => void
     markDeviceUsed: (key: string) => void
+    /** Pin `uid` to a link kind; null goes back to the default rank. */
+    setPreferredLink: (
+        uid: string,
+        link: 'serial' | 'ble' | 'hid' | null,
+    ) => void
     setAutosave: (enabled: boolean) => void
     setBuilderChannel: (channel: BuilderChannel) => void
     setAutoLoadLayout: (enabled: boolean) => void
@@ -150,6 +158,8 @@ const useUserSettingsStore = create<UserSettingsState>()(
                 layerList: 'scroll',
                 pinnedDevices: [],
                 recentDevices: [],
+                // New field: persist's default merge fills it for old saves.
+                preferredLinks: {},
                 seenBuilderTour: false,
                 lastRunVersion: null,
                 boardSources: [],
@@ -221,6 +231,13 @@ const useUserSettingsStore = create<UserSettingsState>()(
                             ...s.recentDevices.filter((k) => k !== key),
                         ].slice(0, RECENT_DEVICES_MAX),
                     })),
+                setPreferredLink: (uid, link) =>
+                    set((s) => {
+                        const next = { ...s.preferredLinks }
+                        if (link) next[uid] = link
+                        else delete next[uid]
+                        return { preferredLinks: next }
+                    }),
                 setAutosave: (enabled) => set({ autosave: enabled }),
                 setBuilderChannel: (builderChannel) => set({ builderChannel }),
                 setAutoLoadLayout: (enabled) =>
