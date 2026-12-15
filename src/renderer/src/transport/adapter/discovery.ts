@@ -68,6 +68,19 @@ export function hidDiscoveryAll(): HidDiscovery[] {
     )
 }
 
+/** The display name of the adapter behind each hidDiscoveryAll() entry, in
+ *  the same order (diagnostics: which adapter claimed an interface). */
+export function hidDiscoveryOwners(): string[] {
+    return adaptersByPriority().flatMap((adapter) =>
+        hidFiltersOf(adapter.discovery).map(() => adapter.displayName),
+    )
+}
+
+/** The display name of the adapter whose BLE service bleDiscovery() uses. */
+export function bleDiscoveryOwner(): string | undefined {
+    return adaptersByPriority().find((a) => a.discovery.ble)?.displayName
+}
+
 // WebHID requestDevice() takes a filters array — emit one filter per
 // registered adapter so all firmware variants surface in the chooser.
 export function hidFilters(): HidFilter[] {

@@ -18,6 +18,9 @@ class FakeHid extends EventEmitter {
 
     constructor(readonly path: string) {
         super()
+        // Like hidraw without a udev rule: the open itself fails.
+        if (fake.locked.has(path))
+            throw new Error(`cannot open device with path ${path}`)
         fake.opened.push(this)
     }
 
@@ -42,6 +45,7 @@ class FakeHid extends EventEmitter {
 
 const fake = vi.hoisted(() => ({
     opened: [] as FakeHid[],
+    locked: new Set<string>(),
     devices: [] as Array<Record<string, unknown>>,
     syncCalls: 0,
     asyncCalls: 0,
@@ -67,6 +71,7 @@ import {
     disconnectHidDevice,
     getHidFeature,
     hasActiveHidConnection,
+    lastHidDiagnostics,
     listHidDevices,
     sendHidFeature,
     startHidDevicePolling,
@@ -278,5 +283,43 @@ describe('identity report while listing (usb-ids plan §12)', () => {
         await listHidDevices([FILTER])
         expect(fake.opened.length).toBeGreaterThanOrEqual(1)
         expect(fake.opened.every((h) => h.writes.length === 0)).toBe(true) // never written
+    })
+})
+
+describe('diagnostics of the last listing (usb-ids plan §12.3.7)', () => {
+    const FILTER = {
+        usagePage: 0xff52,
+        identityReport: { reportId: 0, length: 4 },
+    }
+    const ok = { ...KEYBOARD, path: '/dev/hidraw20', usagePage: 0xff52 }
+    const locked = { ...ok, path: '/dev/hidraw21' }
+    const vendorOther = {
+        ...KEYBOARD,
+        path: '/dev/hidraw22',
+        usagePage: 0xff60,
+    }
+    const mouse = { ...KEYBOARD, path: '/dev/hidraw23', usagePage: 0x01 }
+
+    it('records every listed or vendor-page interface with its identity read', async () => {
+        fake.devices = [ok, locked, vendorOther, mouse]
+        fake.locked.add(locked.path)
+        const listed = await listHidDevices([FILTER])
+        fake.locked.clear()
+
+        expect(listed.map((d) => d.id)).toEqual([ok.path, locked.path])
+        const diags = lastHidDiagnostics()
+        expect(diags.map((d) => [d.path, d.filter, d.identity])).toEqual([
+            [ok.path, 0, 'read'],
+            [locked.path, 0, 'open-failed'],
+            [vendorOther.path, -1, 'not-asked'],
+        ])
+        expect(diags[0].identityReport).toEqual([0, 1, 2, 3])
+        expect(diags[1].error).toMatch(/cannot open device/)
+        expect(diags[2]).toMatchObject({
+            vendorId: KEYBOARD.vendorId,
+            productId: KEYBOARD.productId,
+            usagePage: 0xff60,
+            product: 'Keyboard',
+        })
     })
 })

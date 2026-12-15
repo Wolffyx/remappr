@@ -30,6 +30,25 @@ export interface HidDiscoveryPayload {
 // pattern-check: skip — flat IPC DTO, no behavior
 /** A mouse the OS lists as a HID pointer (usage page 0x01, usage 0x02). Only
  *  enumerated, never opened: the app views and live-tests it. */
+/** One HID interface a listing saw, for the diagnostics panel: what it is,
+ *  which discovery filter (index into the listing's filters) took it, and
+ *  how its identity Feature report read went. */
+export interface HidInterfaceDiag {
+    path: string
+    vendorId: number
+    productId: number
+    usagePage?: number
+    usage?: number
+    product?: string
+    /** -1: no filter matched (shown because its usage page is vendor-defined). */
+    filter: number
+    /** not-asked: its filter names no identity report; open-failed: the
+     *  interface could not be opened (on Linux: permissions). */
+    identity: 'read' | 'not-asked' | 'open-failed' | 'read-failed'
+    identityReport?: number[]
+    error?: string
+}
+
 export interface HidMousePayload {
     name: string
     vendorId: number
@@ -75,6 +94,8 @@ export const IpcChannels = {
     HID_CONNECT: 'hid:connect',
     // Mice the OS lists (enumerated only; view + live test, never opened)
     HID_LIST_MICE: 'hid:list-mice',
+    // What the last HID listing saw, per interface (settings → Diagnostics)
+    HID_DIAGNOSTICS: 'hid:diagnostics',
     // Feature reports on an open HID link (vendor configuration protocols)
     HID_FEATURE_SEND: 'hid:feature-send',
     HID_FEATURE_GET: 'hid:feature-get',

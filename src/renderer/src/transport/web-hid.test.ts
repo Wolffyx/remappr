@@ -40,7 +40,8 @@ const hid = Object.assign(new EventTarget(), {
 
 vi.stubGlobal('navigator', { hid })
 
-const { listGrantedDevices, connectToGrantedDevice } = await import('./web-hid')
+const { listGrantedDevices, connectToGrantedDevice, lastWebHidDiagnostics } =
+    await import('./web-hid')
 
 function unplug(device: FakeHidDevice): void {
     hid.dispatchEvent(Object.assign(new Event('disconnect'), { device }))
@@ -116,5 +117,44 @@ describe('featurePayload', () => {
         const { featurePayload } = await import('./web-hid')
         const view = new DataView(Uint8Array.from([0x11, 1, 2]).buffer)
         expect(Array.from(featurePayload(view, 0x11, 3))).toEqual([0x11, 1, 2])
+    })
+})
+
+describe('diagnostics of the last listing (usb-ids plan §12.3.7)', () => {
+    it('records every granted device, matched or not, with its identity read', async () => {
+        const want = { reportId: 5, length: 2 }
+        const receive = vi.fn(async (): Promise<DataView> => {
+            throw new Error('NotAllowedError: report not supported')
+        })
+        for (const d of [keyboard, dongle])
+            Object.assign(d, { receiveFeatureReport: receive })
+        try {
+            const listed = await listGrantedDevices(
+                [{ productId: 0x0001 }],
+                [{ usagePage: 0xff00, identityReport: want }],
+            )
+            expect(listed.map((d) => d.label)).toEqual(['Keyboard'])
+            const diags = lastWebHidDiagnostics()
+            expect(diags.map((d) => [d.product, d.filter, d.identity])).toEqual(
+                [
+                    ['Keyboard', 0, 'read-failed'],
+                    ['Dongle', 0, 'read-failed'],
+                ],
+            )
+            expect(diags[0]).toMatchObject({
+                vendorId: 0x1d50,
+                productId: 1,
+                usagePage: 0xff00,
+                usage: 1,
+                error: 'NotAllowedError: report not supported',
+            })
+            // Opened only to read, closed again.
+            expect(receive).toHaveBeenCalledTimes(2)
+            expect(keyboard.opened).toBe(false)
+        } finally {
+            for (const d of [keyboard, dongle])
+                delete (d as Partial<{ receiveFeatureReport: unknown }>)
+                    .receiveFeatureReport
+        }
     })
 })
