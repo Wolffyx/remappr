@@ -74,6 +74,23 @@ function parseHidFilter(raw: unknown): HidDiscoveryFilter | null {
     }
     if (typeof f.usagePage === 'number') out.usagePage = f.usagePage
     if (typeof f.usage === 'number') out.usage = f.usage
+    const ir = f.identityReport as
+        | { reportId?: unknown; length?: unknown }
+        | undefined
+    if (
+        ir &&
+        Number.isInteger(ir.reportId) &&
+        (ir.reportId as number) >= 0 &&
+        (ir.reportId as number) <= 255 &&
+        Number.isInteger(ir.length) &&
+        (ir.length as number) >= 1 &&
+        (ir.length as number) <= 256
+    ) {
+        out.identityReport = {
+            reportId: ir.reportId as number,
+            length: ir.length as number,
+        }
+    }
     return out
 }
 

@@ -7,4 +7,7 @@ export interface DeviceWithTransport {
     device: AvailableDevice
     transport: TransportFactory
     status: DeviceStatus
+    /** The same physical device over other transports (same identity uid),
+     *  best first; this entry is the preferred link (usb-ids plan §12). */
+    others?: DeviceWithTransport[]
 }

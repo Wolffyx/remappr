@@ -243,3 +243,40 @@ describe('HID hotplug polling (L4.6)', () => {
         expect(fake.asyncCalls).toBe(2)
     })
 })
+
+describe('identity report while listing (usb-ids plan §12)', () => {
+    const REMAPPR = { ...KEYBOARD, path: '/dev/hidraw9', usagePage: 0xff52 }
+    const FILTER = {
+        usagePage: 0xff52,
+        identityReport: { reportId: 0, length: 4 },
+    }
+
+    it('reads the named Feature report once per interface, without its id', async () => {
+        fake.devices = [REMAPPR, KEYBOARD]
+        fake.opened.length = 0
+        const first = await listHidDevices([FILTER, { usagePage: 0xff00 }])
+        expect(
+            first.find((d) => d.id === REMAPPR.path)?.identityReport,
+        ).toEqual([0, 1, 2, 3])
+        // A filter without identityReport is never read.
+        expect(
+            first.find((d) => d.id === KEYBOARD.path)?.identityReport,
+        ).toBeUndefined()
+        expect(fake.opened.map((h) => h.path)).toEqual([REMAPPR.path])
+        expect(fake.opened[0].closed).toBe(1)
+        await listHidDevices([FILTER])
+        expect(fake.opened).toHaveLength(1) // cached by path
+    })
+
+    it('reads again after the interface went away and came back', async () => {
+        fake.devices = [REMAPPR]
+        fake.opened.length = 0
+        await listHidDevices([FILTER])
+        fake.devices = []
+        await listHidDevices([FILTER])
+        fake.devices = [REMAPPR]
+        await listHidDevices([FILTER])
+        expect(fake.opened.length).toBeGreaterThanOrEqual(1)
+        expect(fake.opened.every((h) => h.writes.length === 0)).toBe(true) // never written
+    })
+})

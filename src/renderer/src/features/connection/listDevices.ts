@@ -1,10 +1,18 @@
 // Pattern check: no GoF pattern (-) — rejected — the listing loop lifted out of useConnection unchanged, so the start page and the sidebar's Switch device share it; one async function.
 import type { TransportFactory } from '@/transport/types'
 import { ensureFirmwareClientsLoaded } from '@/transport/adapter/firmwareClients'
+import { mergeByUid } from '@firmware/linkMerge'
 import type { DeviceWithTransport } from './types'
 
+/** Preferred link per device (usb-ids plan Q17): USB, then BLE, then the rest. */
+const LINK_RANK: Record<string, number> = { hid: 0, ble: 1, serial: 2 }
+const linkRank = (d: DeviceWithTransport): number =>
+    LINK_RANK[d.transport.communication] ?? 3
+
 /** Every device the listable transports (the ones that can list and pick)
- *  offer now. A transport that fails to list is logged and left out. */
+ *  offer now, one entry per physical device: links whose firmware gave the
+ *  same identity uid merge, the preferred one leading (`others` holds the
+ *  rest). A transport that fails to list is logged and left out. */
 export async function listDevices(
     transports: TransportFactory[],
 ): Promise<DeviceWithTransport[]> {
@@ -33,5 +41,8 @@ export async function listDevices(
             }
         }),
     )
-    return results.flat()
+    return mergeByUid(results.flat(), (d) => d.device.uid, linkRank).map(
+        ({ primary, others }): DeviceWithTransport =>
+            others.length ? { ...primary, others } : primary,
+    )
 }

@@ -15,6 +15,9 @@ export interface HidDiscoveryFilter {
     vendorIds?: number[]
     usagePage?: number
     usage?: number
+    /** A Feature report to read (never write) from a matching interface
+     *  while listing; the adapter's identify() turns it into a uid. */
+    identityReport?: { reportId: number; length: number }
 }
 
 // pattern-check: skip — flat IPC DTO, no behavior

@@ -9,6 +9,9 @@ export interface AvailableDevice {
      *  device reports (its USB serial number). Per-device state is stored
      *  under it; see deviceKey. */
     key?: string
+    /** The physical device behind this link (identity uid, hex), when its
+     *  firmware told before connecting; links of one uid list as one device. */
+    uid?: string
 }
 
 /**
