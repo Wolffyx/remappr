@@ -22,6 +22,7 @@ import useDevicePreviewStore, {
     type DevicePreviewSnapshot,
 } from '@/stores/devicePreviewStore'
 import useUserSettingsStore from '@/stores/userSettingsStore'
+import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
 import { shownBattery } from '@/features/battery/battery'
 import { useDeviceBattery } from '@/features/battery/useDeviceBattery'
 import type { RosterEntry, RosterGroup, RosterKind } from './roster'
@@ -164,6 +165,7 @@ export function useDeviceRoster(): {
     const openNode = useConnectionStore((s) => s.openNode)
     const returnToParent = useConnectionStore((s) => s.returnToParent)
     const snapshots = useDevicePreviewStore((s) => s.snapshots)
+    const memory = useDeviceMemoryStore((s) => s.devices)
     const activeDemo = useActiveDemo((s) => s.id)
     const markDeviceUsed = useUserSettingsStore((s) => s.markDeviceUsed)
 
@@ -199,7 +201,7 @@ export function useDeviceRoster(): {
             const via = d.transport.isWireless ? 'Bluetooth' : 'USB'
             return {
                 key: `dev:${key}`,
-                name: d.device.label,
+                name: memory[key]?.nickname ?? d.device.label,
                 detail: `${label} · ${via}`,
                 icon,
                 kind,
@@ -268,6 +270,7 @@ export function useDeviceRoster(): {
         activeDemo,
         listed,
         snapshots,
+        memory,
         currentId,
         currentKey,
         parentService,

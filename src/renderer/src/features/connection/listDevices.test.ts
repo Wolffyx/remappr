@@ -6,6 +6,7 @@ vi.mock('@/transport/adapter/firmwareClients', () => ({
 }))
 
 import { listDevices } from './listDevices'
+import useUserSettingsStore from '@/stores/userSettingsStore'
 
 const transport = (
     communication: TransportFactory['communication'],
@@ -45,5 +46,26 @@ describe('listDevices merges links of one device (usb-ids plan §12)', () => {
             ]),
         ])
         expect(list.map((d) => d.device.id)).toEqual(['a', 'b'])
+    })
+})
+
+describe('a pinned link leads (usb-ids plan Q17)', () => {
+    const links = (): TransportFactory[] => [
+        transport('ble', [{ id: 'ble-1', label: 'Kbd (BLE)', uid: 'aa' }]),
+        transport('hid', [{ id: '/dev/hidraw3', label: 'Kbd', uid: 'aa' }]),
+    ]
+
+    it('puts the pinned link first, the rest after', async () => {
+        useUserSettingsStore.getState().setPreferredLink('aa', 'ble')
+        try {
+            const [d] = await listDevices(links())
+            expect(d.device.id).toBe('ble-1')
+            expect(d.others?.map((o) => o.device.id)).toEqual(['/dev/hidraw3'])
+        } finally {
+            useUserSettingsStore.getState().setPreferredLink('aa', null)
+        }
+        expect(useUserSettingsStore.getState().preferredLinks).toEqual({})
+        const [d] = await listDevices(links())
+        expect(d.device.id).toBe('/dev/hidraw3')
     })
 })

@@ -33,7 +33,7 @@ async function scan(): Promise<InterfaceDiagnostic[]> {
         : lastWebHidDiagnostics()
     const owners = hidDiscoveryOwners()
     return [
-        ...hid.map((d) => hidRecord(d, owners, identifyReport)),
+        ...hid.map((d) => hidRecord(d, owners, (r) => identifyReport(r)?.uid)),
         ...bleRecords(listed, bleDiscoveryOwner()),
     ]
 }

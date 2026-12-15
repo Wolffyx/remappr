@@ -12,6 +12,8 @@ export interface AvailableDevice {
     /** The physical device behind this link (identity uid, hex), when its
      *  firmware told before connecting; links of one uid list as one device. */
     uid?: string
+    /** The config_version that firmware reported with the uid, if any. */
+    configVersion?: number
 }
 
 /**

@@ -3,7 +3,11 @@
 // barrel: the barrel re-exports transport-client symbols that pull heavy deps,
 // and this file only needs the adapter list + type.
 import { getAdapters } from '@firmware/registry'
-import { hidFiltersOf, type FirmwareAdapter } from '@firmware/adapter'
+import {
+    hidFiltersOf,
+    type FirmwareAdapter,
+    type ListedIdentity,
+} from '@firmware/adapter'
 
 // Single-filter discovery (the Electron HID path) uses the FIRST adapter that
 // declares a filter. With lazy/parallel client loading the registration order is
@@ -103,12 +107,12 @@ export function hidFilters(): HidFilter[] {
 
 // pattern-check: skip — thin lookup over the adapter registry, sibling of the
 // discovery helpers above; no firmware is named here.
-/** The uid the first adapter that recognises an identity Feature report
- *  gives it, or undefined (not a firmware this app knows by report). */
-export function identifyReport(report: Uint8Array): string | undefined {
+/** Who the first adapter that recognises an identity Feature report says
+ *  it is, or undefined (not a firmware this app knows by report). */
+export function identifyReport(report: Uint8Array): ListedIdentity | undefined {
     for (const adapter of adaptersByPriority()) {
         const id = adapter.identify?.(report)
-        if (id) return id.uid
+        if (id) return id
     }
     return undefined
 }

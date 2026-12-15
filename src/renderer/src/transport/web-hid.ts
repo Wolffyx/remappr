@@ -131,8 +131,10 @@ export async function listGrantedDevices(
         if (!deviceMatchesFilters(d, filters)) return []
         deviceRegistry.set(id, d)
         const report = diags[i].identityReport
-        const uid = report ? identifyReport(Uint8Array.from(report)) : undefined
-        return [{ id, label: deviceLabel(d), ...(uid ? { uid } : {}) }]
+        const known = report
+            ? identifyReport(Uint8Array.from(report))
+            : undefined
+        return [{ id, label: deviceLabel(d), ...known }]
     })
 }
 
