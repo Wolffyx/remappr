@@ -1,6 +1,7 @@
 // Pattern check: Adapter (Tier 1) — extended — bridges navigator.hid (WebHID) into firmware Transport contract; mirrors src/renderer/src/transport/web-serial.ts.
 import type { Transport } from '@firmware'
 import type { AvailableDevice } from '@/transport/types'
+import type { ListedIdentity } from '@firmware/adapter'
 import { registerTransport } from '@/transport/adapter/registry'
 import {
     type HidDiscovery,
@@ -48,13 +49,13 @@ function deviceMatchesFilters(d: HIDDevice, filters: HidFilter[]): boolean {
     })
 }
 
-/** The uid behind a granted device whose identity filter matches, read from
- *  its identity Feature report (a read; opened and closed when it was not
- *  open already). Undefined when there is none or it cannot be read. */
-async function grantedUid(
+/** Who a granted device whose identity filter matches is, read from its
+ *  identity Feature report (a read; opened and closed when it was not open
+ *  already). Undefined when there is none or it cannot be read. */
+async function grantedIdentity(
     d: HIDDevice,
     identity: HidDiscovery[],
-): Promise<string | undefined> {
+): Promise<ListedIdentity | undefined> {
     const want = identity.find(
         (f) =>
             f.identityReport &&
@@ -92,8 +93,8 @@ export async function listGrantedDevices(
     return Promise.all(
         matched.map(async ({ d, id }): Promise<AvailableDevice> => {
             deviceRegistry.set(id, d)
-            const uid = await grantedUid(d, identity)
-            return { id, label: deviceLabel(d), ...(uid ? { uid } : {}) }
+            const known = await grantedIdentity(d, identity)
+            return { id, label: deviceLabel(d), ...known }
         }),
     )
 }
