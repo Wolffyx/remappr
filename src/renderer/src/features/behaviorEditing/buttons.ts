@@ -6,39 +6,21 @@
 // direct action (TBL_ACTION_BINDING) wins over every layer, so the engine
 // binding under it is shadowed until the user switches that button to the
 // engine.
-import type { KeyboardService } from '@firmware'
+import type {
+    KeyboardService,
+    NodeButtonLayer,
+    NodeButtonMapApi,
+} from '@firmware'
 import type { ConfigDevice } from '@firmware/config/device'
 import type { CanonAction } from '@firmware/config/types'
 
-/** One layer of the button map: position N = button N. */
-export interface NodeButtonLayer {
-    name: string
-    bindings: CanonAction[]
-}
-
-/** The app's view of the optional `buttons` member a mouse or joystick
- *  service has when its image runs the behavior engine. Structural, so the
- *  app needs no client internals; the client's NodeButtonMapApi satisfies it. */
-export interface NodeButtonMapApi {
-    readonly positions: number
-    readonly maxLayers: number
-    readOnly(): boolean
-    /** Base first; [] while the device holds no keymap (every button native). */
-    layers(): NodeButtonLayer[]
-    /** Positions a direct action owns (it wins over every layer). */
-    shadowed(): ReadonlySet<number>
-    setBinding(layer: number, position: number, action: CanonAction): void
-    addLayer(name?: string): number
-    removeLayer(layer: number): void
-    onChanged(cb: () => void): () => void
-}
+export type { NodeButtonLayer, NodeButtonMapApi }
 
 /** The service's layered button map, when its image has a behavior engine. */
 export function buttonsOf(
     service: KeyboardService | null | undefined,
 ): NodeButtonMapApi | undefined {
-    return (service as { buttons?: NodeButtonMapApi } | null | undefined)
-        ?.buttons
+    return service?.buttons
 }
 
 export type ButtonCellState = 'native' | 'fallsThrough' | 'blocked' | 'engine'
