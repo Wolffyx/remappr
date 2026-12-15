@@ -61,11 +61,11 @@ export function DeviceToolClusters(): JSX.Element {
             )}
             <ToolbarButton
                 icon={Sparkles}
-                tooltip="Macros"
-                label="Macros"
+                tooltip="Behaviors and macros"
+                label="Behaviors and macros"
                 active={macrosOpen}
                 onClick={toggleMacros}
-                feature="macros"
+                feature="behaviorSheet"
             />
             {editLayout && (
                 <ToolbarButton

@@ -133,7 +133,7 @@ export const TOOLS: readonly ToolDef[] = [
         short: 'Dynamic',
         description: 'Tap dance, combos, key overrides, alt-repeat and macros',
         icon: Sliders,
-        feature: ['dynamic', 'macros'],
+        feature: 'behaviorSheet',
         action: 'dynamic',
     },
     {
@@ -400,9 +400,7 @@ export function useToolHousekeeping(): void {
     const keyTestAvailable = !!service && !!FEATURE_PROBES.keyTest(service)
     // The dock left open on a device with entries would, on one without
     // (ZMK), render nothing yet still hide the key picker.
-    const dockAvailable =
-        !!service &&
-        (!!FEATURE_PROBES.dynamic(service) || !!FEATURE_PROBES.macros(service))
+    const dockAvailable = !!service && !!FEATURE_PROBES.behaviorSheet(service)
 
     useEffect(() => {
         if (!keyTestAvailable && keyTestOn) setKeyTestActive(false)

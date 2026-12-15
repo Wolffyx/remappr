@@ -10,10 +10,10 @@ import { Layers, Repeat, Replace, Sparkles, Sliders } from 'lucide-react'
 import type { KeyboardService } from '@firmware'
 import useConnectionStore from '@/stores/connectionStore'
 import { serviceHasFamily } from '@/features/firmware/behaviorFamily'
-import useAdvancedSheetStore, {
-    type AdvancedSheetSection,
-} from '@/stores/advancedSheetStore'
+import useAdvancedSheetStore from '@/stores/advancedSheetStore'
 import { DockShell } from '@/ui/dock-shell'
+import { BehaviorSheet } from '@/features/behaviorEditing/BehaviorSheet'
+import { useBehaviorEditing } from '@/features/behaviorEditing/useBehaviorEditing'
 
 import { TapDanceTab } from './tabs/TapDanceTab'
 import { ComboTab } from './tabs/ComboTab'
@@ -24,6 +24,9 @@ import { MacrosTab } from './tabs/MacrosTab'
 interface Props {
     onClose: () => void
 }
+
+/** The fixed-slot sections, for adapters without behaviorEditing. */
+type AdvancedSheetSection = 'td' | 'combo' | 'ko' | 'ark' | 'macros'
 
 const SECTION_META: Record<
     AdvancedSheetSection,
@@ -77,15 +80,24 @@ export function AdvancedSheet({ onClose }: Props): JSX.Element | null {
     const service = useConnectionStore((s) => s.service)
     const section = useAdvancedSheetStore((s) => s.section)
     const setSection = useAdvancedSheetStore((s) => s.setSection)
+    const editing = useBehaviorEditing()
 
     if (!service) return null
+    // An adapter with the behaviorEditing facade gets the full collection
+    // editor (empty collections included); others keep the fixed-slot tabs.
+    if (editing)
+        return (
+            <BehaviorSheet service={service} api={editing} onClose={onClose} />
+        )
     // getCounts once per render — availableSections and the section bodies
     // below share the same result.
     const counts = service.dynamic?.getCounts()
     const sections = availableSections(service, counts)
     if (sections.length === 0) return null
 
-    const activeSection = sections.includes(section) ? section : sections[0]
+    const activeSection = (sections as string[]).includes(section)
+        ? (section as AdvancedSheetSection)
+        : sections[0]
 
     return (
         <DockShell
