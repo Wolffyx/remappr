@@ -39,6 +39,15 @@ let configReseedUnsub: (() => void) | null = null
 // that close must not clear the connection the switch is about to fill.
 let switching = false
 
+// Services closeDevices is closing on purpose: their close report is no
+// dropped link, so it must not start a failover (usb-ids plan Q18).
+const closingOnPurpose = new WeakSet<KeyboardService>()
+
+/** True once closeDevices started closing `service` on purpose. */
+export function isClosingOnPurpose(service: KeyboardService): boolean {
+    return closingOnPurpose.has(service)
+}
+
 /** A service's lock state; 'locked' when the read fails. */
 export async function readLockState(
     service: KeyboardService,
@@ -101,8 +110,14 @@ interface ConnectionState {
     connectionAbort: AbortController
     /** Identity of the listed device being connected — bridges connect → preview capture.
      *  `id` is the session's connect handle, `key` the stable per-device key
-     *  (deviceKey) that snapshots, backups and auto-connect are stored under. */
-    lastConnectedDevice: { id: string; label: string; key: string } | null
+     *  (deviceKey) that snapshots, backups and auto-connect are stored under,
+     *  `uid` the identity uid (failover finds the device's other links by it). */
+    lastConnectedDevice: {
+        id: string
+        label: string
+        key: string
+        uid?: string
+    } | null
     setService: (
         service: KeyboardService | null,
         communication?: 'serial' | 'ble' | 'hid',
@@ -321,6 +336,7 @@ const useConnectionStore = create<ConnectionState>()(
                         id: device.id,
                         label: device.label,
                         key: deviceKey(device),
+                        uid: device.uid,
                     },
                 }),
             setDeviceName: (name) => set({ deviceName: name }),
@@ -346,6 +362,8 @@ const useConnectionStore = create<ConnectionState>()(
                 connectionAbort,
             }) => {
                 if (!service) return
+                closingOnPurpose.add(service)
+                if (parentService) closingOnPurpose.add(parentService)
                 try {
                     await service.disconnect()
                 } catch (error) {

@@ -15,6 +15,13 @@ vi.mock('@/transport/adapter/firmwareClients', () => ({
 vi.mock('sonner', () => ({
     toast: { error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
+const listDevices = vi.hoisted(() => vi.fn())
+vi.mock('./listDevices', () => ({
+    listDevices,
+    linkRank: (d: { transport: { communication: string } }): number =>
+        ({ hid: 0, ble: 1, serial: 2 })[d.transport.communication] ?? 3,
+}))
+vi.mock('@/lib/transports', () => ({ getTransports: () => [] }))
 
 import { connectTransport, switchToDevice } from './connectTransport'
 import type { DeviceWithTransport } from './types'
@@ -89,6 +96,7 @@ beforeEach(() => {
     useConnectionStore.getState().resetConnection()
     pickAdapter.mockReset().mockReturnValue(adapter)
     adapter.connect.mockReset()
+    listDevices.mockReset().mockResolvedValue([])
 })
 
 describe('connectTransport', () => {
@@ -246,5 +254,99 @@ describe('switchToDevice', () => {
             expect(old.disconnect).not.toHaveBeenCalled()
             expect(current()).toBe(old)
         })
+    })
+})
+
+// usb-ids plan Q18: a dropped link fails over to the device's other link.
+describe('failover when the shown link drops', () => {
+    /** A service whose close the test fires (a disconnect fires it too). */
+    function closable(name: string): {
+        service: KeyboardService
+        drop: () => void
+    } {
+        let cb: (() => void) | undefined
+        const service = makeService(name)
+        service.onClosed = (f: () => void) => {
+            cb = f
+            return () => undefined
+        }
+        service.disconnect.mockImplementation(async () => cb?.())
+        return { service, drop: () => cb?.() }
+    }
+
+    /** The same device (uid aa) listed over BLE. */
+    function bleLink(): DeviceWithTransport {
+        const { target } = listed('ble-1')
+        target.device = { ...target.device, uid: 'aa' }
+        target.transport = {
+            ...target.transport,
+            label: 'Bluetooth',
+            communication: 'ble',
+        }
+        return target
+    }
+
+    async function showOverUsb(uid?: string): Promise<() => void> {
+        const usb = closable('Kbd')
+        adapter.connect.mockResolvedValueOnce(usb.service)
+        useConnectionStore
+            .getState()
+            .setLastConnectedDevice({ id: 'usb-1', label: 'Kbd', uid })
+        await connectTransport({} as Transport, 'hid')
+        return usb.drop
+    }
+
+    it('reopens the device over its other link, keeping it shown', async () => {
+        const drop = await showOverUsb('aa')
+        const ble = makeService('Kbd (BLE)')
+        adapter.connect.mockResolvedValueOnce(ble)
+        // The dropped USB link is still listed for a moment: never reused.
+        const stale = {
+            ...bleLink(),
+            device: { id: 'usb-1', label: 'Kbd', uid: 'aa' },
+        }
+        stale.transport = { ...stale.transport, communication: 'hid' }
+        listDevices.mockResolvedValue([{ ...stale, others: [bleLink()] }])
+
+        drop()
+
+        await vi.waitFor(() => expect(current()).toBe(ble))
+        expect(useConnectionStore.getState().lastConnectedDevice?.id).toBe(
+            'ble-1',
+        )
+    })
+
+    it('closes the device when no other link shows up in time', async () => {
+        vi.useFakeTimers()
+        try {
+            const drop = await showOverUsb('aa')
+            drop()
+            await vi.advanceTimersByTimeAsync(1_000)
+            expect(current()).not.toBeNull()
+            await vi.advanceTimersByTimeAsync(1_500)
+            expect(current()).toBeNull()
+            expect(listDevices.mock.calls.length).toBeGreaterThan(1)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('closes at once a device without an identity uid', async () => {
+        const drop = await showOverUsb(undefined)
+        drop()
+        expect(current()).toBeNull()
+        expect(listDevices).not.toHaveBeenCalled()
+    })
+
+    it('does not fail over a device the user disconnects', async () => {
+        await showOverUsb('aa')
+        listDevices.mockResolvedValue([bleLink()])
+
+        expect(await useConnectionStore.getState().disconnect()).toBe(true)
+        await new Promise((r) => setTimeout(r, 10))
+
+        expect(current()).toBeNull()
+        expect(listDevices).not.toHaveBeenCalled()
+        expect(adapter.connect).toHaveBeenCalledTimes(1)
     })
 })

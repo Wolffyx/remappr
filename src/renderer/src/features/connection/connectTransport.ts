@@ -4,17 +4,21 @@ import type { Transport } from '@firmware'
 import { pickAdapter, UserCancelledError } from '@firmware'
 import type { KeyboardService } from '@firmware/service'
 import type { LockState } from '@firmware/types'
+import { failoverLink } from '@firmware/linkMerge'
 import { rememberConnectedDeviceName } from '@/transport/web-serial'
 import { ensureFirmwareClientsLoaded } from '@/transport/adapter/firmwareClients'
+import { getTransports } from '@/lib/transports'
 import { withSaveMode } from '@/lib/saveMode'
 import { withUnlockPrompt } from '@/lib/unlockPrompt'
 import useConnectionStore, {
+    isClosingOnPurpose,
     readLockState,
     type OpenDevices,
 } from '@/stores/connectionStore'
 import { confirmLeave } from '@/stores/leaveGuardStore'
 import undoRedoStore from '@/stores/undoRedoStore'
 import useUserSettingsStore from '@/stores/userSettingsStore'
+import { linkRank, listDevices } from './listDevices'
 import type { DeviceWithTransport } from './types'
 
 export type Communication = 'serial' | 'ble' | 'hid'
@@ -23,6 +27,11 @@ export type Communication = 'serial' | 'ble' | 'hid'
 // recovers instead of sitting on "Connecting" forever. Generous enough not to
 // trip a slow-but-valid BLE link.
 const CONNECT_TIMEOUT_MS = 15_000
+
+// How long a dropped link waits for the device's other link to be listed
+// (usb-ids plan Q18), and how often it looks meanwhile.
+const FAILOVER_WINDOW_MS = 2_000
+const FAILOVER_POLL_MS = 250
 
 /** A device whose adapter handshake succeeded, not yet shown. */
 interface OpenedDevice {
@@ -95,9 +104,13 @@ async function publishDevice(
     const store = useConnectionStore.getState()
     // Disconnect aborts whichever controller is live.
     store.setConnectionAbort(opened.abort)
-    opened.service.onClosed((): void =>
-        useConnectionStore.getState().serviceClosed(opened.wrapped),
-    )
+    // Once: a second close report must not cut a failover short.
+    let closed = false
+    opened.service.onClosed((): void => {
+        if (closed) return
+        closed = true
+        void linkClosed(opened, communication)
+    })
     store.setDeviceName(opened.service.deviceInfo.name)
     if (communication === 'serial') {
         rememberConnectedDeviceName(opened.service.deviceInfo.name)
@@ -188,8 +201,86 @@ async function openThenClose(target: DeviceWithTransport): Promise<boolean> {
     return true
 }
 
-/** A switch is running; another click waits for it instead of racing it. */
+/** A switch or a failover is running; another click waits for it instead
+ *  of racing it. */
 let switching = false
+
+/** The device `uid`'s best other link listed within the failover window,
+ *  null when none shows up or `shown()` turns false (the device was closed
+ *  on purpose meanwhile). */
+async function findFailover(
+    uid: string,
+    isDropped: (d: DeviceWithTransport) => boolean,
+    shown: () => boolean,
+): Promise<DeviceWithTransport | null> {
+    const deadline = Date.now() + FAILOVER_WINDOW_MS
+    for (;;) {
+        const links = (await listDevices(getTransports())).flatMap((d) => [
+            d,
+            ...(d.others ?? []),
+        ])
+        if (!shown()) return null
+        const next = failoverLink(
+            links,
+            uid,
+            (d) => d.device.uid,
+            linkRank,
+            isDropped,
+        )
+        if (next) return next
+        if (Date.now() + FAILOVER_POLL_MS >= deadline) return null
+        await new Promise((r) => setTimeout(r, FAILOVER_POLL_MS))
+    }
+}
+
+/**
+ * The link `opened` was shown over closed (usb-ids plan Q18). When nothing
+ * closed it on purpose and the same device (identity uid) is listed over
+ * another link, reopen it there and keep the screen; otherwise clear the
+ * connection as before (back to the start page).
+ */
+async function linkClosed(
+    opened: OpenedDevice,
+    communication: Communication,
+): Promise<void> {
+    const closed = (): void =>
+        useConnectionStore.getState().serviceClosed(opened.wrapped)
+    // A disconnect or a switch aborts the controller or replaces the service.
+    const shown = (): boolean => {
+        const { service, parentService } = useConnectionStore.getState()
+        return (
+            !isClosingOnPurpose(opened.wrapped) &&
+            !opened.abort.signal.aborted &&
+            (service === opened.wrapped || parentService === opened.wrapped)
+        )
+    }
+    const dropped = useConnectionStore.getState().lastConnectedDevice
+    if (switching || !dropped?.uid || !shown()) return closed()
+    switching = true
+    try {
+        const target = await findFailover(
+            dropped.uid,
+            (d) =>
+                d.device.id === dropped.id &&
+                d.transport.communication === communication,
+            shown,
+        )
+        const next = target && (await openTarget(target))
+        if (!target || !next) return closed()
+        if (!shown()) {
+            // Closed on purpose while the other link opened: drop it too.
+            await next.service.disconnect().catch(() => undefined)
+            next.abort.abort('Device closed during failover')
+            return
+        }
+        const left = openDevices()
+        await showTarget(target, next)
+        await useConnectionStore.getState().closeDevices(left)
+        toast.info(`Reconnected over ${target.transport.label}`)
+    } finally {
+        switching = false
+    }
+}
 
 /**
  * Switch from the connected device to `target`. Asks first when the current

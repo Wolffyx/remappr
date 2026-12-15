@@ -2,12 +2,18 @@
 import type { TransportFactory } from '@/transport/types'
 import { ensureFirmwareClientsLoaded } from '@/transport/adapter/firmwareClients'
 import { mergeByUid } from '@firmware/linkMerge'
+import useUserSettingsStore from '@/stores/userSettingsStore'
 import type { DeviceWithTransport } from './types'
 
-/** Preferred link per device (usb-ids plan Q17): USB, then BLE, then the rest. */
+/** Preferred link per device (usb-ids plan Q17): the link the user pinned
+ *  for the device, then USB, then BLE, then the rest. */
 const LINK_RANK: Record<string, number> = { hid: 0, ble: 1, serial: 2 }
-const linkRank = (d: DeviceWithTransport): number =>
-    LINK_RANK[d.transport.communication] ?? 3
+export function linkRank(d: DeviceWithTransport): number {
+    const uid = d.device.uid
+    const pin = uid && useUserSettingsStore.getState().preferredLinks[uid]
+    if (pin === d.transport.communication) return -1
+    return LINK_RANK[d.transport.communication] ?? 3
+}
 
 /** Every device the listable transports (the ones that can list and pick)
  *  offer now, one entry per physical device: links whose firmware gave the
