@@ -1,7 +1,7 @@
 // Pattern check: Adapter (Tier 1) — extended — bridges navigator.hid (WebHID) into firmware Transport contract; mirrors src/renderer/src/transport/web-serial.ts.
 import type { Transport } from '@firmware'
 import type { AvailableDevice } from '@/transport/types'
-import type { ListedIdentity } from '@firmware/adapter'
+import type { HidInterfaceDiag } from '@shared/ipc-types'
 import { registerTransport } from '@/transport/adapter/registry'
 import {
     type HidDiscovery,
@@ -49,32 +49,65 @@ function deviceMatchesFilters(d: HIDDevice, filters: HidFilter[]): boolean {
     })
 }
 
-/** Who a granted device whose identity filter matches is, read from its
- *  identity Feature report (a read; opened and closed when it was not open
- *  already). Undefined when there is none or it cannot be read. */
-async function grantedIdentity(
+const matchesDiscovery = (d: HIDDevice, f: HidDiscovery): boolean =>
+    (!f.vendorIds?.length || f.vendorIds.includes(d.vendorId)) &&
+    d.collections.some(
+        (c) =>
+            (f.usagePage === undefined || c.usagePage === f.usagePage) &&
+            (f.usage === undefined || c.usage === f.usage),
+    )
+
+const errorText = (err: unknown): string =>
+    err instanceof Error ? err.message : String(err)
+
+// What the last listing saw, per granted device (settings → Diagnostics).
+let lastDiagnostics: HidInterfaceDiag[] = []
+
+export function lastWebHidDiagnostics(): HidInterfaceDiag[] {
+    return lastDiagnostics
+}
+
+/** A granted device's diagnostics record, its identity Feature report read
+ *  when the matching filter names one (a read; opened and closed when it was
+ *  not open already). */
+async function grantedDiag(
     d: HIDDevice,
+    id: string,
     identity: HidDiscovery[],
-): Promise<ListedIdentity | undefined> {
+): Promise<HidInterfaceDiag> {
+    const filter = identity.findIndex((f) => matchesDiscovery(d, f))
     const want = identity.find(
-        (f) =>
-            f.identityReport &&
-            (!f.vendorIds?.length || f.vendorIds.includes(d.vendorId)) &&
-            d.collections.some(
-                (c) =>
-                    (f.usagePage === undefined ||
-                        c.usagePage === f.usagePage) &&
-                    (f.usage === undefined || c.usage === f.usage),
-            ),
+        (f) => f.identityReport && matchesDiscovery(d, f),
     )?.identityReport
-    if (!want) return undefined
+    const c = d.collections[0]
+    const base: HidInterfaceDiag = {
+        path: id,
+        vendorId: d.vendorId,
+        productId: d.productId,
+        ...(c?.usagePage !== undefined ? { usagePage: c.usagePage } : {}),
+        ...(c?.usage !== undefined ? { usage: c.usage } : {}),
+        ...(d.productName ? { product: d.productName } : {}),
+        filter,
+        identity: 'not-asked',
+    }
+    if (!want) return base
     const wasOpen = d.opened
     try {
         if (!wasOpen) await d.open()
+    } catch (err) {
+        return { ...base, identity: 'open-failed', error: errorText(err) }
+    }
+    try {
         const view = await d.receiveFeatureReport(want.reportId)
-        return identifyReport(featurePayload(view, want.reportId, want.length))
-    } catch {
-        return undefined
+        return {
+            ...base,
+            identity: 'read',
+            identityReport: Array.from(
+                featurePayload(view, want.reportId, want.length),
+            ),
+        }
+    } catch (err) {
+        return { ...base, identity: 'read-failed', error: errorText(err) }
     } finally {
         if (!wasOpen && d.opened) await d.close().catch(() => undefined)
     }
@@ -87,16 +120,22 @@ export async function listGrantedDevices(
     if (!hasWebHid()) return []
     const devices = await navigator.hid.getDevices()
     deviceRegistry.clear()
-    const matched = devices
-        .map((d, i) => ({ d, id: makeId(d, i) }))
-        .filter(({ d }) => deviceMatchesFilters(d, filters))
-    return Promise.all(
-        matched.map(async ({ d, id }): Promise<AvailableDevice> => {
-            deviceRegistry.set(id, d)
-            const known = await grantedIdentity(d, identity)
-            return { id, label: deviceLabel(d), ...known }
-        }),
+    const granted = devices.map((d, i) => ({ d, id: makeId(d, i) }))
+    // Every granted device gets a record, matched or not: a device granted
+    // but filtered out is what the diagnostics panel is for.
+    const diags = await Promise.all(
+        granted.map(({ d, id }) => grantedDiag(d, id, identity)),
     )
+    lastDiagnostics = diags
+    return granted.flatMap(({ d, id }, i): AvailableDevice[] => {
+        if (!deviceMatchesFilters(d, filters)) return []
+        deviceRegistry.set(id, d)
+        const report = diags[i].identityReport
+        const known = report
+            ? identifyReport(Uint8Array.from(report))
+            : undefined
+        return [{ id, label: deviceLabel(d), ...known }]
+    })
 }
 
 async function openTransport(device: HIDDevice): Promise<Transport> {

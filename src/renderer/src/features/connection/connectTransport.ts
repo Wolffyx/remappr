@@ -20,6 +20,7 @@ import undoRedoStore from '@/stores/undoRedoStore'
 import useUserSettingsStore from '@/stores/userSettingsStore'
 import { linkRank, listDevices } from './listDevices'
 import type { DeviceWithTransport } from './types'
+import { noteConnectError } from './diagnostics'
 
 export type Communication = 'serial' | 'ble' | 'hid'
 
@@ -46,6 +47,7 @@ export function reportConnectError(e: unknown, fallback: string): void {
     if (e instanceof UserCancelledError) return
     if (e instanceof DOMException && e.name === 'NotFoundError') return
     if (e instanceof Error) {
+        noteConnectError(e.message)
         toast.error(fallback, { description: e.message })
     }
 }
@@ -58,6 +60,7 @@ async function openDevice(
 ): Promise<OpenedDevice | null> {
     const adapter = await pickAdapter(t, { transportKind: communication })
     if (!adapter) {
+        noteConnectError('No firmware adapter handled the device.')
         toast.error('Failed to connect to the selected device.', {
             description: 'No firmware adapter handled the device.',
         })
@@ -85,8 +88,10 @@ async function openDevice(
         )
         return { service, wrapped, abort }
     } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        noteConnectError(message)
         toast.error('Failed to connect to the selected device.', {
-            description: err instanceof Error ? err.message : String(err),
+            description: message,
         })
         return null
     } finally {

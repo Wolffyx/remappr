@@ -4,7 +4,11 @@
 // (e.g. browser-only Vite preview) doesn't blow up at import time.
 
 import type { BrowserWindow } from 'electron'
-import { type HidMousePayload, IpcEvents } from '../shared/ipc-types'
+import {
+    type HidInterfaceDiag,
+    type HidMousePayload,
+    IpcEvents,
+} from '../shared/ipc-types'
 import { createLogger } from '../shared/logger'
 
 const log = createLogger('hid')
@@ -146,37 +150,73 @@ function buildLabel(d: NodeHidDevice): string {
     return parts.join(' · ')
 }
 
+type IdentityRead = Pick<
+    HidInterfaceDiag,
+    'identity' | 'identityReport' | 'error'
+>
+
 // Identity reports read while listing, by path: read once per interface (the
 // renderer lists again on every hotplug), never re-read while it stays.
-const identityByPath = new Map<string, number[] | null>()
+const identityByPath = new Map<string, IdentityRead>()
+
+// What the last listing saw, for the diagnostics panel.
+let lastDiagnostics: HidInterfaceDiag[] = []
 
 /** Read Feature report `want.reportId` (`want.length` bytes) from @p path: a
  *  read only. The active connection is asked directly, any other interface is
- *  opened and closed. Null when it cannot be read (no report, no permission). */
+ *  opened and closed. A failure says whether the open or the read failed. */
 function readIdentityReport(
     mod: NodeHidModule,
     path: string,
     want: { reportId: number; length: number },
-): number[] | null {
+): IdentityRead {
     const cached = identityByPath.get(path)
     if (cached !== undefined) return cached
-    let got: number[] | null = null
+    const got = readIdentityUncached(mod, path, want)
+    identityByPath.set(path, got)
+    return got
+}
+
+function readIdentityUncached(
+    mod: NodeHidModule,
+    path: string,
+    want: { reportId: number; length: number },
+): IdentityRead {
     const own = activeConnection?.path === path ? activeConnection.device : null
-    let dev: HidLike | null = null
+    let dev: HidLike
     try {
         dev = own ?? new mod.HID(path)
+    } catch (err) {
+        log.debug('identity open failed:', path, err)
+        return { identity: 'open-failed', error: errorText(err) }
+    }
+    try {
         const r = dev.getFeatureReport(
             validReportId(want.reportId),
             want.length + 1,
         )
-        got = Array.from(r.slice(1, 1 + want.length))
+        return {
+            identity: 'read',
+            identityReport: Array.from(r.slice(1, 1 + want.length)),
+        }
     } catch (err) {
         log.debug('identity read failed:', path, err)
+        return { identity: 'read-failed', error: errorText(err) }
     } finally {
-        if (dev && !own) closeQuietly(dev)
+        if (!own) closeQuietly(dev)
     }
-    identityByPath.set(path, got)
-    return got
+}
+
+const errorText = (err: unknown): string =>
+    err instanceof Error ? err.message : String(err)
+
+// Vendor-defined usage pages (0xFF00–0xFFFF) are where configuration
+// interfaces live; one no filter took still shows in diagnostics.
+const VENDOR_USAGE_PAGE = 0xff00
+
+/** What the last listHidDevices() saw, per interface. */
+export function lastHidDiagnostics(): HidInterfaceDiag[] {
+    return lastDiagnostics
 }
 
 // pattern-check: skip — signature change (single filter → filter array) on an
@@ -188,29 +228,49 @@ export async function listHidDevices(
     if (!mod) return []
     try {
         const all = mod.devices()
-        // Match-any across every registered firmware family's filter (an empty
-        // list means no firmware is registered, so surface nothing rather than
-        // every HID device on the machine).
-        const matched = all.filter((d) =>
-            filters.some((f) => matchesFilter(d, f)),
-        )
-        const devices = matched
-            .filter((d): d is NodeHidDevice & { path: string } => !!d.path)
-            .map((d): HidDeviceInfo => {
-                const key = hidDeviceKey(d)
-                const want = filters.find(
-                    (f) => f.identityReport && matchesFilter(d, f),
-                )?.identityReport
-                const identityReport = want
-                    ? readIdentityReport(mod, d.path, want)
-                    : null
-                return {
-                    id: d.path,
-                    label: buildLabel(d),
-                    ...(key ? { key } : {}),
-                    ...(identityReport ? { identityReport } : {}),
-                }
+        const devices: HidDeviceInfo[] = []
+        const diags: HidInterfaceDiag[] = []
+        for (const d of all) {
+            if (!d.path) continue
+            // Match-any across every registered firmware family's filter (an
+            // empty list means no firmware is registered, so surface nothing
+            // rather than every HID device on the machine).
+            const filter = filters.findIndex((f) => matchesFilter(d, f))
+            const vendorPage = (d.usagePage ?? 0) >= VENDOR_USAGE_PAGE
+            if (filter < 0 && !vendorPage) continue
+            const want =
+                filter < 0
+                    ? undefined
+                    : filters.find(
+                          (f) => f.identityReport && matchesFilter(d, f),
+                      )?.identityReport
+            const read: IdentityRead = want
+                ? readIdentityReport(mod, d.path, want)
+                : { identity: 'not-asked' }
+            diags.push({
+                path: d.path,
+                vendorId: d.vendorId,
+                productId: d.productId,
+                ...(d.usagePage !== undefined
+                    ? { usagePage: d.usagePage }
+                    : {}),
+                ...(d.usage !== undefined ? { usage: d.usage } : {}),
+                ...(d.product ? { product: d.product } : {}),
+                filter,
+                ...read,
             })
+            if (filter < 0) continue
+            const key = hidDeviceKey(d)
+            devices.push({
+                id: d.path,
+                label: buildLabel(d),
+                ...(key ? { key } : {}),
+                ...(read.identityReport
+                    ? { identityReport: read.identityReport }
+                    : {}),
+            })
+        }
+        lastDiagnostics = diags
         knownDevicePaths = new Set(devices.map((d) => d.id))
         for (const p of identityByPath.keys())
             if (!knownDevicePaths.has(p)) identityByPath.delete(p)

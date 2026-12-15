@@ -81,6 +81,7 @@ vi.mock('./hid', () => ({
         return []
     },
     listHidMice: async () => [],
+    lastHidDiagnostics: () => [],
     connectHidDevice: async (path: string, cb: Callbacks) => {
         if (h.hid.open) closeLink('hid', h.hid)
         openLink(h.hid, cb)

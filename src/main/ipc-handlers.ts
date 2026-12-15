@@ -33,6 +33,7 @@ import {
     getHidFeature,
     type HidDiscoveryFilter,
     listHidDevices,
+    lastHidDiagnostics,
     listHidMice,
     sendHidFeature,
     writeHid,
@@ -270,6 +271,8 @@ export function registerIpcHandlers(getWindows: () => BrowserWindow[]): void {
     })
 
     ipcMain.handle(IpcChannels.HID_LIST_MICE, async () => await listHidMice())
+
+    ipcMain.handle(IpcChannels.HID_DIAGNOSTICS, () => lastHidDiagnostics())
 
     ipcMain.handle(IpcChannels.HID_CONNECT, async (_, arg: unknown) => {
         const a = arg as { device?: { id?: unknown; label?: unknown } }

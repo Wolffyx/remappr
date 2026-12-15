@@ -12,6 +12,7 @@ import {
     UserRound,
     Plug,
     Boxes,
+    Stethoscope,
 } from 'lucide-react'
 import { Modal } from '@/ui/modal'
 import { ScrollArea } from '@/ui/scroll-area'
@@ -36,6 +37,7 @@ import { CommunicationSection } from './settings/CommunicationSection'
 import { AboutSection } from './settings/AboutSection'
 import { IntegrationsSection } from './settings/IntegrationsSection'
 import { BoardSourcesSection } from './settings/BoardSourcesSection'
+import { DiagnosticsSection } from './settings/DiagnosticsSection'
 import { AccountSection } from '@/features/account/AccountSection'
 import { isCloudConfigured } from '@/lib/cloud/env'
 
@@ -84,6 +86,7 @@ type SettingsSection =
     | 'account'
     | 'integrations'
     | 'sources'
+    | 'diagnostics'
     | 'about'
 
 const SECTIONS: {
@@ -99,6 +102,7 @@ const SECTIONS: {
     { id: 'account', label: 'Account', icon: UserRound },
     { id: 'integrations', label: 'Integrations', icon: Plug },
     { id: 'sources', label: 'Board sources', icon: Boxes },
+    { id: 'diagnostics', label: 'Diagnostics', icon: Stethoscope },
     { id: 'about', label: 'About', icon: Info },
 ]
 
@@ -222,6 +226,7 @@ export function Settings({
                     {section === 'account' && <AccountSection />}
                     {section === 'integrations' && <IntegrationsSection />}
                     {section === 'sources' && <BoardSourcesSection />}
+                    {section === 'diagnostics' && <DiagnosticsSection />}
                     {section === 'about' && <AboutSection />}
                 </ScrollArea>
             </div>
