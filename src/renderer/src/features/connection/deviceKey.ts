@@ -14,6 +14,16 @@ export function deviceKey(
     return device.uid ?? device.key ?? device.id
 }
 
+/** One link of a device, for remembering the uid its firmware told after
+ *  connecting (a BLE address cannot be read before): the transport kind plus
+ *  the link's own key. */
+export function linkKey(
+    communication: string,
+    device: Pick<AvailableDevice, 'id' | 'key'>,
+): string {
+    return `${communication}:${legacyDeviceKey(device)}`
+}
+
 /** The key a device's state was stored under before it had a uid. */
 export function legacyDeviceKey(
     device: Pick<AvailableDevice, 'id' | 'key'>,

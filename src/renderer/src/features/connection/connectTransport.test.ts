@@ -26,6 +26,7 @@ vi.mock('@/lib/transports', () => ({ getTransports: () => [] }))
 import { connectTransport, switchToDevice } from './connectTransport'
 import type { DeviceWithTransport } from './types'
 import useConnectionStore from '@/stores/connectionStore'
+import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
 import useLeaveGuardStore, {
     dismissLeavePrompt,
 } from '@/stores/leaveGuardStore'
@@ -113,6 +114,30 @@ describe('connectTransport', () => {
         pickAdapter.mockReturnValue(null)
         expect(await connectTransport({} as Transport, 'hid')).toBe(false)
         expect(current()).toBeNull()
+    })
+})
+
+describe('a link that tells its uid only once connected (BLE)', () => {
+    it('is remembered for later listings and given to the shown device', async () => {
+        connectCurrent(makeService('Old'))
+        const next = makeService('Kbd')
+        next.deviceInfo.uid = 'aa01'
+        adapter.connect.mockResolvedValue(next)
+        const { target } = listed('ble-addr')
+        target.transport = { ...target.transport, communication: 'ble' }
+
+        expect(await switchToDevice(target)).toBe(true)
+
+        expect(useDeviceMemoryStore.getState().linkUids['ble:ble-addr']).toBe(
+            'aa01',
+        )
+        expect(useConnectionStore.getState().lastConnectedDevice).toMatchObject(
+            {
+                id: 'ble-addr',
+                uid: 'aa01',
+                key: 'aa01',
+            },
+        )
     })
 })
 

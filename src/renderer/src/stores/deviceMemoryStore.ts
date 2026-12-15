@@ -17,6 +17,11 @@ export interface DeviceMemory {
 
 interface DeviceMemoryState {
     devices: Record<string, DeviceMemory>
+    /** The uid each link (deviceKey linkKey) told after connecting, so a link
+     *  that cannot tell it before connecting (BLE) merges on later listings. */
+    linkUids: Record<string, string>
+    /** Remember the uid `link` told. */
+    recordLinkUid: (link: string, uid: string) => void
     /** Set (or with an empty name clear) the nickname of a device. */
     setNickname: (key: string, nickname: string) => void
     /** Record what a listing showed of a device. */
@@ -31,6 +36,13 @@ const useDeviceMemoryStore = create<DeviceMemoryState>()(
         persist(
             (set) => ({
                 devices: {},
+                linkUids: {},
+                recordLinkUid: (link, uid) =>
+                    set((s) =>
+                        s.linkUids[link] === uid
+                            ? s
+                            : { linkUids: { ...s.linkUids, [link]: uid } },
+                    ),
                 setNickname: (key, nickname) =>
                     set((s) => {
                         const name = nickname.trim()
@@ -65,7 +77,10 @@ const useDeviceMemoryStore = create<DeviceMemoryState>()(
             {
                 name: 'device-memory-store',
                 storage: createJSONStorage(() => localStorage),
-                partialize: (s) => ({ devices: s.devices }),
+                partialize: (s) => ({
+                    devices: s.devices,
+                    linkUids: s.linkUids,
+                }),
                 version: 0,
             },
         ),

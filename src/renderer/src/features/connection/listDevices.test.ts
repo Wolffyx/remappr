@@ -7,6 +7,7 @@ vi.mock('@/transport/adapter/firmwareClients', () => ({
 
 import { listDevices } from './listDevices'
 import useUserSettingsStore from '@/stores/userSettingsStore'
+import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
 
 const transport = (
     communication: TransportFactory['communication'],
@@ -46,6 +47,20 @@ describe('listDevices merges links of one device (usb-ids plan §12)', () => {
             ]),
         ])
         expect(list.map((d) => d.device.id)).toEqual(['a', 'b'])
+    })
+})
+
+describe('a link whose uid was told after connecting (BLE)', () => {
+    it('merges with the device by the remembered uid', async () => {
+        useDeviceMemoryStore.getState().recordLinkUid('ble:ble-9', 'bb')
+        const list = await listDevices([
+            transport('ble', [{ id: 'ble-9', label: 'Kbd (BLE)' }]),
+            transport('hid', [{ id: '/dev/hidraw5', label: 'Kbd', uid: 'bb' }]),
+        ])
+        expect(list).toHaveLength(1)
+        expect(list[0].others?.map((d) => d.device)).toEqual([
+            { id: 'ble-9', label: 'Kbd (BLE)', uid: 'bb' },
+        ])
     })
 })
 

@@ -5,6 +5,7 @@ import {
     groupRoster,
     openEntry,
     stripOrder,
+    withDongleLink,
     type RosterEntry,
     type RosterGroup,
 } from './roster'
@@ -23,6 +24,34 @@ const entry = (key: string, over: Partial<RosterEntry> = {}): RosterEntry => ({
     active: false,
     open: async () => {},
     ...over,
+})
+
+describe('withDongleLink (Q21)', () => {
+    it('notes the dongle on the listed entry, which still opens it', () => {
+        const open = vi.fn(async () => {})
+        const e = withDongleLink(
+            entry('dev:aa', { detail: 'Keyboard · USB', open }),
+            true,
+            false,
+        )
+        expect(e.detail).toBe('Keyboard · USB · via dongle')
+        expect(e.active).toBe(false)
+        expect(e.open).toBe(open)
+        expect(
+            withDongleLink(entry('dev:aa', { detail: 'D' }), false, false)
+                .detail,
+        ).toBe('D · dongle')
+    })
+
+    it('is the shown entry while the device is open through the dongle', async () => {
+        const open = vi.fn(async () => {})
+        const battery = { level: 50 } as never
+        const e = withDongleLink(entry('dev:aa', { open }), true, true, battery)
+        expect(e.active).toBe(true)
+        expect(e.battery).toBe(battery)
+        await e.open()
+        expect(open).not.toHaveBeenCalled()
+    })
 })
 
 describe('stripOrder', () => {

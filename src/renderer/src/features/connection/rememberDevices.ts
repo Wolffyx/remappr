@@ -62,6 +62,31 @@ export function rekeyRosterKeys(
     return [...new Set(mapped)]
 }
 
+/** `keys` with each one `moves` names replaced, duplicates dropped keeping
+ *  the first. The same array when nothing moved. */
+export function moveKeys(
+    keys: readonly string[],
+    moves: ReadonlyMap<string, string>,
+): string[] {
+    if (!keys.some((k) => moves.has(k))) return keys as string[]
+    return [...new Set(keys.map((k) => moves.get(k) ?? k))]
+}
+
+/** Pins and recents of dongle nodes move from their per-dongle roster key to
+ *  the device's own (`dev:<uid>`) once the node told its uid (Q21), so the
+ *  device keeps them whichever link it is reached over. */
+export function rememberNodeUids(moves: ReadonlyMap<string, string>): void {
+    if (!moves.size) return
+    useUserSettingsStore.setState((s) => {
+        const pinnedDevices = moveKeys(s.pinnedDevices, moves)
+        const recentDevices = moveKeys(s.recentDevices, moves)
+        return pinnedDevices === s.pinnedDevices &&
+            recentDevices === s.recentDevices
+            ? s
+            : { pinnedDevices, recentDevices }
+    })
+}
+
 /** The keys a listed device's links stored state under before the uid. */
 function legacyKeys(d: DeviceWithTransport, uid: string): string[] {
     return [d, ...(d.others ?? [])]
