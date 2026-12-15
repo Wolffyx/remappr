@@ -187,12 +187,47 @@ export function serialDeviceKey(port: {
     return `serial:${port.vendorId.toLowerCase()}:${port.productId.toLowerCase()}:${sn}`
 }
 
+// Debug probes expose a virtual COM port for the target's UART; it is never a
+// keyboard. Vendor id (lowercase hex) → product ids, or '*' for the whole
+// vendor. ST and 1d50 (ZMK's own vid) are matched by pid only.
+const DEBUG_PROBES: Record<string, '*' | string[]> = {
+    '1366': '*', // SEGGER J-Link (incl. on-board J-Link of nRF DKs)
+    '0483': [
+        // ST-Link V2 / V2-1 / V3
+        '3744',
+        '3748',
+        '374b',
+        '374d',
+        '374e',
+        '374f',
+        '3752',
+        '3753',
+        '3754',
+        '3757',
+    ],
+    '0d28': ['0204'], // ARM DAPLink
+    '2e8a': ['0004', '000c'], // picoprobe, Raspberry Pi Debug Probe
+    '1d50': ['6018'], // Black Magic Probe
+    '1a86': ['8010'], // WCH-Link
+}
+
+export function isDebugProbe(port: {
+    vendorId?: string
+    productId?: string
+}): boolean {
+    const pids = DEBUG_PROBES[(port.vendorId ?? '').toLowerCase()]
+    if (!pids) return false
+    return pids === '*' || pids.includes((port.productId ?? '').toLowerCase())
+}
+
 export async function listSerialDevices(): Promise<SerialDeviceInfo[]> {
     try {
-        const allPorts = await SerialPort.list()
+        const allPorts = (await SerialPort.list()).filter(
+            (p) => !isDebugProbe(p),
+        )
         // Linux: drop kernel legacy UARTs (/dev/ttyS*) and any node lacking
         // USB metadata. Real USB CDC (ZMK /dev/ttyACM*, FTDI /dev/ttyUSB*)
-        // always reports vendorId. Keeps non-Linux behavior unchanged.
+        // always reports vendorId.
         const ports =
             process.platform === 'linux'
                 ? allPorts.filter((p) => !!p.vendorId)
