@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { FirmwareAdapter } from '@firmware/adapter'
 import { getAdapters, registerAdapter } from '@firmware/registry'
 import { discoverableClientDirs, loadClientModules } from './firmwareClients'
-import { hidDiscovery, hidDiscoveryAll } from './discovery'
+import { hidDiscovery, hidDiscoveryAll, hidFilters } from './discovery'
 
 // NOTE: these tests deliberately avoid the '@firmware' barrel and never execute
 // the client barrels — importing real ZMK/QMK adapters pulls transport-client
@@ -88,5 +88,26 @@ describe('discovery priority (load-order independence)', () => {
         const pages = hidDiscoveryAll().map((f) => f.usagePage)
         expect(pages[0]).toBe(0xff00) // the declared-priority adapter stays first
         expect(pages).toEqual(expect.arrayContaining([0xff00, 0xff01, 0xff60]))
+    })
+
+    it('surfaces every filter of an adapter that declares several', () => {
+        registerAdapter({
+            ...fakeHidAdapter('two-pairs', 0, 200),
+            discovery: {
+                hid: [
+                    { vendorIds: [0x1209], usagePage: 0xff52, usage: 0x52 },
+                    { vendorIds: [0x1209], usagePage: 0xff00, usage: 0x01 },
+                ],
+                priority: 200,
+            },
+        } as unknown as FirmwareAdapter)
+        const pages = hidDiscoveryAll().map((f) => f.usagePage)
+        expect(pages.slice(0, 2)).toEqual([0xff52, 0xff00])
+        expect(hidDiscovery()?.usagePage).toBe(0xff52)
+        expect(
+            hidFilters()
+                .filter((f) => f.vendorId === 0x1209)
+                .map((f) => f.usagePage),
+        ).toEqual([0xff52, 0xff00])
     })
 })
