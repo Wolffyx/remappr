@@ -56,6 +56,11 @@ const VIA_DONGLE: RosterGroup = {
     label: 'Via dongle',
     kind: 'dongle',
 }
+const CLUSTER: RosterGroup = {
+    id: 'cluster-members',
+    label: 'Cluster members',
+    kind: 'dongle',
+}
 
 /** The devices this computer can connect to now, refreshed when one is
  *  plugged in or removed. Lists nothing while `enabled` is false. */
@@ -219,7 +224,9 @@ export function useDeviceRoster(): {
                   d.device.id === shownRelay?.relay?.parent.id
             const shown = current && (!!d.relay || !parentService)
             const via = d.relay
-                ? 'via dongle'
+                ? d.relay.member
+                    ? `via ${d.relay.parent.label}`
+                    : 'via dongle'
                 : d.transport.isWireless
                   ? 'Bluetooth'
                   : 'USB'
@@ -230,7 +237,9 @@ export function useDeviceRoster(): {
                 icon,
                 kind,
                 group: d.relay
-                    ? VIA_DONGLE
+                    ? d.relay.member
+                        ? CLUSTER
+                        : VIA_DONGLE
                     : d.transport.isWireless
                       ? BLE
                       : USB,

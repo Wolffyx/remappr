@@ -184,6 +184,23 @@ async function openRelayedNode(
     return { id: node.id, view: await nodes.open(node.id) }
 }
 
+/** activeNodeId of a member view: past every dongle short-id (u16), so a
+ *  member never marks a dongle node with the same number as open. */
+const MEMBER_VIEW_ID = 0x10000
+
+/** Open cluster member `uid` through the coordinator, or the dongle, that
+ *  `opened` holds (its `members` facade finds the coordinator). */
+async function openRelayedMember(
+    opened: OpenedDevice,
+    uid: string,
+): Promise<OpenedNode> {
+    const members = opened.service.members
+    const member = (await members?.list())?.find((m) => m.uid === uid)
+    if (!members || !member)
+        throw new Error('The cluster does not list this device now')
+    return { id: MEMBER_VIEW_ID + member.shortId, view: await members.open(uid) }
+}
+
 /** Open `target`'s transport and run the handshake; null (after a toast)
  *  when that fails. A node behind a dongle opens the dongle, then the node
  *  through it (`node`). */
@@ -199,7 +216,10 @@ async function openTarget(
         )
         opened = await openDevice(rpc, transport.communication)
         if (!opened || !relay || !device.uid) return opened
-        return { ...opened, node: await openRelayedNode(opened, device.uid) }
+        const node = relay.member
+            ? await openRelayedMember(opened, device.uid)
+            : await openRelayedNode(opened, device.uid)
+        return { ...opened, node }
     } catch (e) {
         console.error('Connection error:', e)
         if (opened) {
@@ -235,7 +255,9 @@ async function showTarget(
     // A node behind the dongle: its view, the dongle kept under it.
     if (opened.node) {
         store.showNode(opened.node.view, opened.node.id)
-        watchRelayedNode(target, opened, opened.node.id)
+        // shortcut: no failover watch for a cluster member yet (it watches the
+        // dongle's node list); add one reading members.list() if needed.
+        if (!target.relay?.member) watchRelayedNode(target, opened, opened.node.id)
     }
 }
 

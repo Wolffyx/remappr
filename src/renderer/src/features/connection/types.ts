@@ -17,6 +17,9 @@ export interface DeviceWithTransport {
         online: boolean
         /** Its secure session is up: it can be opened now. */
         secured: boolean
+        /** A cluster member, reached through its coordinator's relay (the
+         *  parent itself, or a node of the parent dongle). */
+        member?: boolean
     }
     /** A dongle listing its nodes: shown as a receiver, not as a device. */
     receiver?: boolean

@@ -64,6 +64,45 @@ describe('a link whose uid was told after connecting (BLE)', () => {
     })
 })
 
+describe('a coordinator listing its cluster members', () => {
+    it('stays a device; its members follow, reached through it', async () => {
+        const coordinator: AvailableDevice = {
+            id: '/dev/hidraw4',
+            label: 'U5A5',
+            uid: 'cc',
+            nodes: [{ uid: 'mm', kind: 'keyboard', online: true, secured: true, member: true }],
+        }
+        const list = await listDevices([transport('hid', [coordinator])])
+        expect(list.map((d) => [d.device.id, !!d.receiver])).toEqual([
+            ['/dev/hidraw4', false],
+            ['/dev/hidraw4#mm', false],
+        ])
+        expect(list[1].relay).toEqual({
+            parent: coordinator,
+            online: true,
+            secured: true,
+            member: true,
+        })
+    })
+
+    it('a member on its own USB too is one device; its USB leads', async () => {
+        const list = await listDevices([
+            transport('hid', [
+                {
+                    id: '/dev/hidraw4',
+                    label: 'U5A5',
+                    uid: 'cc',
+                    nodes: [{ uid: 'mm', online: true, secured: true, member: true }],
+                },
+                { id: '/dev/hidraw6', label: 'U575', uid: 'mm' },
+            ]),
+        ])
+        const m = list.find((d) => d.device.uid === 'mm')
+        expect(m?.device.id).toBe('/dev/hidraw6')
+        expect(m?.others?.map((o) => o.device.id)).toEqual(['/dev/hidraw4#mm'])
+    })
+})
+
 describe('a dongle listing its nodes (usb-ids plan §12.6)', () => {
     const dongle = (): AvailableDevice => ({
         id: '/dev/hidraw8',

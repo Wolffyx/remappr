@@ -141,6 +141,38 @@ describe('a link that tells its uid only once connected (BLE)', () => {
     })
 })
 
+describe('a cluster member listed behind its coordinator', () => {
+    it('opens the coordinator, then the member through its relay', async () => {
+        const member = makeService('Remappr Keyboard (member 0x01)')
+        const coordinator = makeService('U5A5')
+        const open = vi.fn(async () => member)
+        ;(coordinator as unknown as { members: unknown }).members = {
+            list: async () => [{ uid: 'mm', shortId: 1, via: 0 }],
+            open,
+        }
+        adapter.connect.mockResolvedValue(coordinator)
+        const { target, pick } = listed('/dev/hidraw4#mm')
+        target.device = { ...target.device, uid: 'mm' }
+        target.relay = {
+            parent: { id: '/dev/hidraw4', label: 'U5A5' },
+            online: true,
+            secured: true,
+            member: true,
+        }
+
+        expect(await switchToDevice(target)).toBe(true)
+
+        expect(pick).toHaveBeenCalledWith(target.relay.parent)
+        expect(open).toHaveBeenCalledWith('mm')
+        expect(current()).toBe(member)
+        const state = useConnectionStore.getState()
+        expect(state.activeNodeId).toBe(0x10001)
+        expect(state.parentService && unwrapSaveMode(state.parentService)).toBe(
+            coordinator,
+        )
+    })
+})
+
 describe('a node listed behind its dongle (usb-ids plan §12.6)', () => {
     function relayTarget(): {
         target: DeviceWithTransport
