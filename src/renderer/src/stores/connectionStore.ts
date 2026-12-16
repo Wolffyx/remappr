@@ -3,7 +3,7 @@
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import type { KeyCatalog } from '@firmware/catalog/types'
-import type { KeyboardService } from '@firmware/service'
+import type { KeyboardService, MemberView } from '@firmware/service'
 import type { LockState } from '@firmware/types'
 import useDynamicCatalogStore from '@/stores/dynamicCatalogStore'
 import useConfigStore from '@/stores/configStore'
@@ -42,6 +42,10 @@ let switching = false
 // Services closeDevices is closing on purpose: their close report is no
 // dropped link, so it must not start a failover (usb-ids plan Q18).
 const closingOnPurpose = new WeakSet<KeyboardService>()
+
+/** activeNodeId of a member view: past every dongle short-id (u16), so a
+ *  member never marks a dongle node with the same number as open. */
+export const MEMBER_VIEW_ID = 0x10000
 
 /** True once closeDevices started closing `service` on purpose. */
 export function isClosingOnPurpose(service: KeyboardService): boolean {
@@ -155,6 +159,9 @@ interface ConnectionState {
      *  stashing the current (dongle) service as `parentService`. Asks first
      *  when the device being left holds unsaved edits (leaveGuardStore). */
     openNode: (id: number) => Promise<void>
+    /** Open cluster member `member`, reached through its coordinator node
+     *  behind the dongle shown now, the same way as openNode. */
+    openMember: (member: MemberView) => Promise<void>
     /** Show `view`, a node opened through the dongle service shown now, as
      *  the active service (the dongle kept as `parentService`). */
     showNode: (view: KeyboardService, id: number) => void
@@ -407,6 +414,17 @@ const useConnectionStore = create<ConnectionState>()(
                 useUndoRedoStore.getState().reset()
                 set({ parentService: dongle })
                 get().showNode(view, id)
+            },
+            openMember: async (member) => {
+                if (!(get().parentService ?? get().service)?.members) return
+                if (!(await confirmLeave(get().service))) return
+                const { service, parentService } = get()
+                const dongle = parentService ?? service
+                if (!dongle?.members) return
+                const view = await dongle.members.open(member.uid)
+                useUndoRedoStore.getState().reset()
+                set({ parentService: dongle })
+                get().showNode(view, MEMBER_VIEW_ID + member.shortId)
             },
             showNode: (node, id) => {
                 const view = withSaveMode(
