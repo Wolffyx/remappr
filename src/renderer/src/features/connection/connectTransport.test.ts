@@ -224,6 +224,43 @@ describe('a node listed behind its dongle (usb-ids plan §12.6)', () => {
         }
     })
 
+    it('closes the dongle first on a single-link transport (Electron)', async () => {
+        vi.useFakeTimers()
+        try {
+            const { dongle } = dongleWith(true)
+            let secured = true
+            let closeDongle: (() => void) | undefined
+            ;(dongle as unknown as { nodes: { list: unknown } }).nodes.list =
+                async () => [{ id: 5, uid: 'aa', secured }]
+            dongle.onClosed = (f: () => void) => {
+                closeDongle = f
+                return () => undefined
+            }
+            adapter.connect.mockResolvedValueOnce(dongle)
+            const { target } = relayTarget()
+            target.transport = { ...target.transport, singleLink: true }
+            expect(await switchToDevice(target)).toBe(true)
+
+            const { target: usb, pick } = listed('/dev/hidraw2', true)
+            usb.device = { ...usb.device, uid: 'aa' }
+            const direct = makeService('Remappr Keyboard')
+            // Opening another device on the one link closes the dongle.
+            pick.mockImplementation(async () => {
+                closeDongle?.()
+                return { label: 'hid' } as unknown as Transport
+            })
+            adapter.connect.mockResolvedValueOnce(direct)
+            listDevices.mockResolvedValue([target, usb])
+
+            secured = false
+            await vi.advanceTimersByTimeAsync(2_000)
+            expect(dongle.disconnect).toHaveBeenCalled()
+            expect(current()).toBe(direct)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it('keeps the node shown when it has no other link', async () => {
         vi.useFakeTimers()
         try {

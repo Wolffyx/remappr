@@ -391,19 +391,23 @@ function watchRelayedNode(
                 (d) => d.relay?.parent.id === dongleId,
             )
             if (!next || !shown()) return
-            const reopened = await openTarget(next)
-            if (!reopened) return
-            if (!shown()) {
-                await reopened.service.disconnect().catch(() => undefined)
-                reopened.abort.abort('Device closed during failover')
-                return
-            }
-            clearInterval(timer)
-            const left = openDevices()
-            await showTarget(next, reopened)
-            await useConnectionStore.getState().closeDevices(left)
-            toast.info(`Reconnected over ${next.transport.label}`)
+            // Like a switch: the dongle left closes on purpose, and on a
+            // single-link transport (Electron holds one HID device) opening
+            // the other link would close it first.
+            const store = useConnectionStore.getState()
+            store.setSwitching(true)
+            const sameLink =
+                !!next.transport.singleLink &&
+                store.communication === next.transport.communication
+            const moved = sameLink
+                ? await closeThenOpen(next)
+                : await openThenClose(next)
+            if (moved) toast.info(`Reconnected over ${next.transport.label}`)
+            // Moved, or lost on the way (closeThenOpen lands on the start
+            // page): this node is no longer shown either way.
+            if (moved || sameLink) clearInterval(timer)
         } finally {
+            useConnectionStore.getState().setSwitching(false)
             switching = false
         }
     }
