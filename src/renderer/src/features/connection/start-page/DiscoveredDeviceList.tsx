@@ -7,15 +7,18 @@ import useDeviceMemoryStore from '@/stores/deviceMemoryStore'
 import { deviceKey, linkKind } from '@/features/connection/deviceKey'
 import type { LinkKind } from '@/stores/userSettingsStore'
 
-/** A link kind's name in the picker: its transport's own, or the dongle. */
+/** A link kind's name in the picker: its transport's own, the cluster, or
+ *  the dongle. */
 const linkLabel = (l: DeviceWithTransport): string =>
-    l.relay ? 'Dongle' : l.transport.label
+    l.relay ? (l.relay.member ? 'Cluster' : 'Dongle') : l.transport.label
 
-/** How a node behind a dongle is reached now (usb-ids plan §12.6). */
+/** How a relayed device is reached now: a node behind a dongle (usb-ids plan
+ *  §12.6), or a cluster member through its coordinator. */
 function relayNote(d: DeviceWithTransport): string | undefined {
     if (!d.relay) return undefined
-    if (d.relay.secured) return 'via dongle'
-    return d.relay.online ? 'via dongle · connecting' : 'via dongle · asleep'
+    const via = d.relay.member ? `via ${d.relay.parent.label}` : 'via dongle'
+    if (d.relay.secured) return via
+    return d.relay.online ? `${via} · connecting` : `${via} · asleep`
 }
 
 interface DiscoveredDeviceListProps {

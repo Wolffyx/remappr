@@ -26,12 +26,15 @@ export function linkRank(d: DeviceWithTransport): number {
 }
 
 /** A listed dongle as its receiver entry followed by one device per node it
- *  lists (usb-ids plan §12.6); any other link as it is. */
+ *  lists (usb-ids plan §12.6); a cluster coordinator as itself followed by
+ *  its members; any other link as it is. */
 export function withNodeLinks(d: DeviceWithTransport): DeviceWithTransport[] {
     const nodes = d.device.nodes
     if (!nodes?.length) return [d]
+    // Only bonded nodes make it a receiver; a coordinator lists members only.
+    const receiver = nodes.some((n) => !n.member)
     return [
-        { ...d, receiver: true },
+        receiver ? { ...d, receiver: true } : d,
         ...nodes.map(
             (n): DeviceWithTransport => ({
                 device: {
@@ -45,6 +48,7 @@ export function withNodeLinks(d: DeviceWithTransport): DeviceWithTransport[] {
                     parent: d.device,
                     online: n.online,
                     secured: n.secured,
+                    ...(n.member ? { member: true } : {}),
                 },
             }),
         ),
