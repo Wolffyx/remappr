@@ -40,8 +40,19 @@ const hid = Object.assign(new EventTarget(), {
 
 vi.stubGlobal('navigator', { hid })
 
-const { listGrantedDevices, connectToGrantedDevice, lastWebHidDiagnostics } =
-    await import('./web-hid')
+// An identity report's first byte says whether the device lists nodes.
+vi.mock('@/transport/adapter/discovery', async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    identifyReport: (r: Uint8Array) =>
+        r[0] === 2 ? { uid: 'dd', nodes: [] } : { uid: 'kk' },
+}))
+
+const {
+    listGrantedDevices,
+    connectToGrantedDevice,
+    lastWebHidDiagnostics,
+    onDevicesChanged,
+} = await import('./web-hid')
 
 function unplug(device: FakeHidDevice): void {
     hid.dispatchEvent(Object.assign(new Event('disconnect'), { device }))
@@ -152,6 +163,53 @@ describe('diagnostics of the last listing (usb-ids plan §12.3.7)', () => {
             expect(receive).toHaveBeenCalledTimes(2)
             expect(keyboard.opened).toBe(false)
         } finally {
+            for (const d of [keyboard, dongle])
+                delete (d as Partial<{ receiveFeatureReport: unknown }>)
+                    .receiveFeatureReport
+        }
+    })
+})
+
+describe('the 2 s re-list while a dongle lists nodes (usb-ids plan §12.6)', () => {
+    it('reads again only the devices that list nodes', async () => {
+        vi.useFakeTimers()
+        const want = { reportId: 5, length: 1 }
+        const reads = { kbd: 0, dongle: 0 }
+        Object.assign(keyboard, {
+            receiveFeatureReport: async () => {
+                reads.kbd++
+                return new DataView(Uint8Array.of(1).buffer)
+            },
+        })
+        Object.assign(dongle, {
+            receiveFeatureReport: async () => {
+                reads.dongle++
+                return new DataView(Uint8Array.of(2).buffer)
+            },
+        })
+        const list = (): Promise<unknown> =>
+            listGrantedDevices(
+                [],
+                [{ usagePage: 0xff00, identityReport: want }],
+            )
+        const off = onDevicesChanged(() => void list())
+        try {
+            await list()
+            expect(reads).toEqual({ kbd: 1, dongle: 1 })
+
+            await vi.advanceTimersByTimeAsync(2_000)
+            expect(reads).toEqual({ kbd: 1, dongle: 2 })
+            expect(lastWebHidDiagnostics().map((d) => d.identity)).toEqual([
+                'read',
+                'read',
+            ])
+
+            // Any other listing reads every device.
+            await list()
+            expect(reads).toEqual({ kbd: 2, dongle: 3 })
+        } finally {
+            off()
+            vi.useRealTimers()
             for (const d of [keyboard, dongle])
                 delete (d as Partial<{ receiveFeatureReport: unknown }>)
                     .receiveFeatureReport

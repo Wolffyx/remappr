@@ -36,6 +36,10 @@ const CONNECT_TIMEOUT_MS = 15_000
 const FAILOVER_WINDOW_MS = 2_000
 const FAILOVER_POLL_MS = 250
 
+// How often the dongle is asked whether the node shown through it is still
+// connected (its own roster poll is the 30 s battery one).
+const NODE_WATCH_MS = 2_000
+
 /** A device whose adapter handshake succeeded, not yet shown. */
 interface OpenedDevice {
     service: KeyboardService
@@ -229,7 +233,10 @@ async function showTarget(
     store.setLastConnectedDevice(target.device)
     await publishDevice(opened, target.transport.communication, lockState)
     // A node behind the dongle: its view, the dongle kept under it.
-    if (opened.node) store.showNode(opened.node.view, opened.node.id)
+    if (opened.node) {
+        store.showNode(opened.node.view, opened.node.id)
+        watchRelayedNode(target, opened, opened.node.id)
+    }
 }
 
 /** Close the current device, then open `target`; the device left stays on
@@ -336,6 +343,69 @@ async function linkClosed(
         toast.info(`Reconnected over ${target.transport.label}`)
     } finally {
         switching = false
+    }
+}
+
+/**
+ * While the node `id` is shown through the dongle `opened`, ask the dongle
+ * every NODE_WATCH_MS whether the node is still connected. When it is not and
+ * the same device (identity uid) is listed over another link, switch there;
+ * otherwise keep the node shown, as before. A failed read is a busy relay,
+ * not a dropped node. Stops once the node is no longer shown.
+ */
+function watchRelayedNode(
+    target: DeviceWithTransport,
+    opened: OpenedDevice,
+    id: number,
+): void {
+    const uid = target.device.uid
+    const dongleId = target.relay?.parent.id
+    const nodes = opened.service.nodes
+    if (!uid || !nodes) return
+    const shown = (): boolean => {
+        const { parentService, activeNodeId } = useConnectionStore.getState()
+        return (
+            !isClosingOnPurpose(opened.wrapped) &&
+            !opened.abort.signal.aborted &&
+            parentService === opened.wrapped &&
+            activeNodeId === id
+        )
+    }
+    const timer = setInterval(() => void check(), NODE_WATCH_MS)
+    const check = async (): Promise<void> => {
+        if (!shown()) return clearInterval(timer)
+        if (switching) return
+        const listed = await nodes.list().catch(() => null)
+        if (!listed || listed.find((n) => n.id === id)?.secured) return
+        switching = true
+        try {
+            const links = (await listDevices(getTransports())).flatMap((d) => [
+                d,
+                ...(d.others ?? []),
+            ])
+            const next = failoverLink(
+                links,
+                uid,
+                (d) => d.device.uid,
+                linkRank,
+                (d) => d.relay?.parent.id === dongleId,
+            )
+            if (!next || !shown()) return
+            const reopened = await openTarget(next)
+            if (!reopened) return
+            if (!shown()) {
+                await reopened.service.disconnect().catch(() => undefined)
+                reopened.abort.abort('Device closed during failover')
+                return
+            }
+            clearInterval(timer)
+            const left = openDevices()
+            await showTarget(next, reopened)
+            await useConnectionStore.getState().closeDevices(left)
+            toast.info(`Reconnected over ${next.transport.label}`)
+        } finally {
+            switching = false
+        }
     }
 }
 

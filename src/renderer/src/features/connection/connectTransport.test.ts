@@ -192,6 +192,59 @@ describe('a node listed behind its dongle (usb-ids plan §12.6)', () => {
         })
     })
 
+    it("moves to the device's other link when the dongle loses it", async () => {
+        vi.useFakeTimers()
+        try {
+            const { dongle } = dongleWith(true)
+            let secured = true
+            ;(dongle as unknown as { nodes: { list: unknown } }).nodes.list =
+                async () => [{ id: 5, uid: 'aa', secured }]
+            adapter.connect.mockResolvedValueOnce(dongle)
+            const { target } = relayTarget()
+            expect(await switchToDevice(target)).toBe(true)
+
+            const usb = listed('/dev/hidraw2').target
+            usb.device = { ...usb.device, uid: 'aa' }
+            const direct = makeService('Remappr Keyboard')
+            adapter.connect.mockResolvedValueOnce(direct)
+            // The relay link of the same dongle is still listed: never reused.
+            listDevices.mockResolvedValue([target, usb])
+
+            await vi.advanceTimersByTimeAsync(2_000)
+            expect(current()).not.toBe(direct)
+            expect(listDevices).not.toHaveBeenCalled()
+
+            secured = false
+            await vi.advanceTimersByTimeAsync(2_000)
+            expect(current()).toBe(direct)
+            expect(useConnectionStore.getState().activeNodeId).toBeNull()
+            expect(dongle.disconnect).toHaveBeenCalled()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('keeps the node shown when it has no other link', async () => {
+        vi.useFakeTimers()
+        try {
+            const { dongle, node } = dongleWith(true)
+            let secured = true
+            ;(dongle as unknown as { nodes: { list: unknown } }).nodes.list =
+                async () => [{ id: 5, uid: 'aa', secured }]
+            adapter.connect.mockResolvedValueOnce(dongle)
+            const { target } = relayTarget()
+            expect(await switchToDevice(target)).toBe(true)
+            listDevices.mockResolvedValue([target])
+
+            secured = false
+            await vi.advanceTimersByTimeAsync(4_000)
+            expect(current()).toBe(node)
+            expect(adapter.connect).toHaveBeenCalledTimes(1)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it('closes the dongle again when the node cannot be opened', async () => {
         const { dongle } = dongleWith(false)
         adapter.connect.mockResolvedValue(dongle)
