@@ -54,6 +54,15 @@ const winAzure = process.env.AZURE_TRUSTED_SIGNING_ENDPOINT
       }
     : null
 
+// The udev rules that let the logged-in user open a Remappr device's control
+// interface (and MCUboot's DFU mode) whatever its USB ids, copied from the
+// firmware's tools/udev. The installable packages put them where udev reads
+// them, which picks them up on the next plug; AppImage and tar.gz cannot.
+const udevFiles = [
+    `${path.join(__dirname, 'build', 'linux', 'udev', '70-remappr.rules')}=/usr/lib/udev/rules.d/70-remappr.rules`,
+    `${path.join(__dirname, 'build', 'linux', 'udev', 'remappr-hid-probe')}=/usr/lib/udev/remappr-hid-probe`,
+]
+
 module.exports = {
     appId: 'dev.remappr.app',
     productName: 'Remappr',
@@ -211,12 +220,15 @@ module.exports = {
     },
     deb: {
         artifactName: '${name}-electron-${version}.${ext}',
+        fpm: udevFiles,
     },
     rpm: {
         artifactName: '${name}-electron-${version}.${ext}',
+        fpm: udevFiles,
     },
     pacman: {
         artifactName: '${name}-electron-${version}.${ext}',
+        fpm: udevFiles,
     },
     // Electron fuses: no running the binary as plain Node, no NODE_OPTIONS or
     // --inspect, the app only loads from its (integrity-checked) ASAR, cookies
