@@ -40,9 +40,10 @@ export function DevicePreviewCapture(): null {
         // Demo keyboards never appear in the discovered-device list, so their
         // snapshots can't be shown — capturing one only risks clobbering a real slot.
         if (service.capabilities.demo) return
-        // A node opened through the dongle is not the device the card lists:
-        // its snapshot would land on the dongle's card.
-        if (viewingNode) return
+        // A node opened through the dongle has its own card, keyed by its uid
+        // (not the dongle's key the connection holds); one without a uid has
+        // no card to show it on.
+        if (viewingNode && !service.deviceInfo.uid) return
         const layout = layouts[selectedPhysicalLayoutIndex]
         if (!layout || keymap.layers.length === 0) return
 
@@ -74,7 +75,9 @@ export function DevicePreviewCapture(): null {
 
         const sliders = freeSliderBoxes(layout)
 
-        const key = lastConnectedDevice?.key ?? service.deviceInfo.name
+        const key = viewingNode
+            ? service.deviceInfo.uid!
+            : (lastConnectedDevice?.key ?? service.deviceInfo.name)
         const signature = `${key}|${selectedPhysicalLayoutIndex}|${keymap.layers.length}|${encoders.length}|${sliders.length}|${keys
             .map((k) => k.category)
             .join(',')}`
