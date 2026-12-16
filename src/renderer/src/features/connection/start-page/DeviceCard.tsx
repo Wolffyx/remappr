@@ -31,6 +31,8 @@ export interface DeviceCardProps {
     disabled?: boolean
     canRename?: boolean
     onRename?: (newName: string) => void
+    /** Set when the shown name is the user's: saving an empty name drops it. */
+    onClearName?: () => void
     onForget?: () => void
     /** Cached real base-layer layout — when present, the card shows the full preview. */
     preview?: DevicePreviewSnapshot
@@ -71,6 +73,7 @@ export function DeviceCard({
     disabled = false,
     canRename = false,
     onRename,
+    onClearName,
     onForget,
     preview,
     links,
@@ -93,7 +96,8 @@ export function DeviceCard({
     }
     const commit = (): void => {
         const next = draft.trim()
-        if (next && next !== name && onRename) onRename(next)
+        if (!next) onClearName?.()
+        else if (next !== name && onRename) onRename(next)
         setEditing(false)
     }
     const cancel = (): void => {
@@ -117,6 +121,9 @@ export function DeviceCard({
                         ref={inputRef}
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
+                        placeholder={
+                            onClearName ? "The device's own name" : undefined
+                        }
                         onKeyDown={(e) => {
                             if (e.key === 'Enter') commit()
                             else if (e.key === 'Escape') cancel()

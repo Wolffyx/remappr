@@ -101,6 +101,14 @@ export function DiscoveredDeviceList({
                           }
                         : undefined
                 }
+                onClearName={
+                    memory[key]?.nickname
+                        ? () => {
+                              setNickname(key, '')
+                              onRefresh?.()
+                          }
+                        : undefined
+                }
                 onForget={
                     canForget
                         ? async () => {

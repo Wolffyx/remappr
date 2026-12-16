@@ -1,6 +1,7 @@
 // pattern-check: skip — settings section rendering diagnostics records (usb-ids plan §12.3.7, ruling Q20); one scan on mount and on demand, no abstraction.
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Copy, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/ui/button'
 import { Badge } from '@/ui/badge'
 import { getTransports, isElectron } from '@/transport'
@@ -43,6 +44,18 @@ const IDENTITY_TEXT: Record<IdentityResult, string> = {
     'no-identity': 'No identity report',
     unreadable: 'Cannot open',
     'not-read': 'Not read before connecting',
+}
+
+/** Everything the section shows, as text to paste into a support request. */
+function report(
+    records: InterfaceDiagnostic[] | null,
+    connectError: ReturnType<typeof lastConnectError>,
+): string {
+    return JSON.stringify(
+        { userAgent: navigator.userAgent, connectError, records },
+        null,
+        2,
+    )
 }
 
 const isLinux = (): boolean => /Linux/.test(navigator.userAgent)
@@ -113,6 +126,17 @@ export function DiagnosticsSection(): JSX.Element {
 
     useEffect(() => finish(scan()), [finish])
 
+    const copy = async (): Promise<void> => {
+        try {
+            await navigator.clipboard.writeText(report(records, connectError))
+            toast.success('Copied the diagnostics')
+        } catch (e) {
+            toast.error(
+                `Couldn’t copy: ${e instanceof Error ? e.message : String(e)}`,
+            )
+        }
+    }
+
     const permission =
         isLinux() &&
         (records?.some((r) => r.identity === 'unreadable') ||
@@ -127,15 +151,28 @@ export function DiagnosticsSection(): JSX.Element {
                     why each one did or did not become a device. Use it when a
                     device is not showing.
                 </p>
-                <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={run}
-                >
-                    <RefreshCw className={busy ? 'animate-spin' : undefined} />
-                    Scan again
-                </Button>
+                <div className="flex shrink-0 gap-2">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void copy()}
+                    >
+                        <Copy />
+                        Copy for support
+                    </Button>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={run}
+                    >
+                        <RefreshCw
+                            className={busy ? 'animate-spin' : undefined}
+                        />
+                        Scan again
+                    </Button>
+                </div>
             </div>
 
             {permission && (

@@ -122,10 +122,20 @@ export async function listGrantedDevices(
     deviceRegistry.clear()
     const granted = devices.map((d, i) => ({ d, id: makeId(d, i) }))
     // Every granted device gets a record, matched or not: a device granted
-    // but filtered out is what the diagnostics panel is for.
+    // but filtered out is what the diagnostics panel is for. A timer re-list
+    // reads again only the devices that list nodes; the rest keep their last
+    // record.
+    const only = liveOnly
+    liveOnly = false
     const diags = await Promise.all(
-        granted.map(({ d, id }) => grantedDiag(d, id, identity)),
+        granted.map(({ d, id }) => {
+            const last = lastDiag.get(d)
+            return only && last && !listsNodes(last)
+                ? { ...last, path: id }
+                : grantedDiag(d, id, identity)
+        }),
     )
+    granted.forEach(({ d }, i) => lastDiag.set(d, diags[i]))
     lastDiagnostics = diags
     const listed = granted.flatMap(({ d, id }, i): AvailableDevice[] => {
         if (!deviceMatchesFilters(d, filters)) return []
@@ -144,6 +154,15 @@ export async function listGrantedDevices(
 // a node coming or going shows (WebHID has no event for it).
 let liveListed = false
 const LIVE_POLL_MS = 2_000
+// The next listing was asked for by that timer.
+let liveOnly = false
+// Each granted device's record from the listing before.
+const lastDiag = new WeakMap<HIDDevice, HidInterfaceDiag>()
+
+function listsNodes(diag: HidInterfaceDiag): boolean {
+    const report = diag.identityReport
+    return !!report && !!identifyReport(Uint8Array.from(report))?.nodes
+}
 
 async function openTransport(device: HIDDevice): Promise<Transport> {
     const { writable: responseWritable, readable } = new TransformStream<
@@ -295,7 +314,9 @@ export function onDevicesChanged(cb: () => void): () => void {
     navigator.hid.addEventListener('connect', handler)
     navigator.hid.addEventListener('disconnect', handler)
     const timer = setInterval(() => {
-        if (liveListed) cb()
+        if (!liveListed) return
+        liveOnly = true
+        cb()
     }, LIVE_POLL_MS)
     return () => {
         clearInterval(timer)
