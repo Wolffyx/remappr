@@ -177,10 +177,12 @@ export function DiagnosticsSection(): JSX.Element {
 
             {permission && (
                 <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-                    Linux did not let the app open a HID interface. Install the
-                    udev rules from your firmware&apos;s{' '}
-                    <code>tools/udev/</code> folder (its README says how), then
-                    unplug the device and plug it in again.
+                    Linux did not let the app open a HID interface. The
+                    app&apos;s deb, rpm and pacman packages install the udev
+                    rules that allow it; with the AppImage or tar.gz, install
+                    them from the firmware&apos;s <code>tools/udev/</code>{' '}
+                    folder (its README says how). Then unplug the device and
+                    plug it in again.
                 </div>
             )}
 

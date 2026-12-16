@@ -192,7 +192,7 @@ describe('a node listed behind its dongle (usb-ids plan §12.6)', () => {
         })
     })
 
-    it('moves to the device\'s other link when the dongle loses it', async () => {
+    it("moves to the device's other link when the dongle loses it", async () => {
         vi.useFakeTimers()
         try {
             const { dongle } = dongleWith(true)

@@ -188,7 +188,10 @@ describe('the 2 s re-list while a dongle lists nodes (usb-ids plan §12.6)', () 
             },
         })
         const list = (): Promise<unknown> =>
-            listGrantedDevices([], [{ usagePage: 0xff00, identityReport: want }])
+            listGrantedDevices(
+                [],
+                [{ usagePage: 0xff00, identityReport: want }],
+            )
         const off = onDevicesChanged(() => void list())
         try {
             await list()
