@@ -143,7 +143,6 @@
     "overrides": {
         "rimraf": "^5.0.10",
         "glob": "^13.0.0",
-        "tar": "^7.5.22",
         "uuid": "^11.0.3",
         "form-data": "^2.5.4",
         "xml2js": "^0.6.2",
@@ -155,7 +154,7 @@
         "fast-uri": "^3.1.9",
         "js-yaml@4": "^4.3.2",
         "postcss": "^8.5.23",
-        "dompurify": "^3.4.17",
+        "dompurify": "^3.5.0",
         "undici@6": "^6.29.1",
         "brace-expansion@2": "^2.1.7",
         "undici@7": "^7.30.1",
@@ -166,12 +165,16 @@
         "@xmldom/xmldom": "^0.8.15",
         "baseline-browser-mapping": "^2.11.33",
         "source-map-js": "^1.2.2",
-        "vitepress>vite": "^8.4.4"
+        "vitepress>vite": "^8.4.4",
+        "tar@7": "^7.5.24",
+        "node-gyp": "^13.2.0",
+        "cross-spawn@7": "^7.1.1",
+        "minimatch@9": "^11.0.8",
+        "minimatch@10": "^11.0.8"
     },
     "pnpm": {
         "overrides": {
             "dbus-next>usocket": "-",
-            "tar": "^7.5.22",
             "form-data": "^2.5.4",
             "xml2js": "^0.6.2",
             "tough-cookie": "^4.1.4",
@@ -182,7 +185,7 @@
             "fast-uri": "^3.1.9",
             "js-yaml@4": "^4.3.2",
             "postcss": "^8.5.23",
-            "dompurify": "^3.4.17",
+            "dompurify": "^3.5.0",
             "undici@6": "^6.29.1",
             "brace-expansion@2": "^2.1.7",
             "undici@7": "^7.30.1",
@@ -193,7 +196,12 @@
             "@xmldom/xmldom": "^0.8.15",
             "baseline-browser-mapping": "^2.11.33",
             "source-map-js": "^1.2.2",
-            "vitepress>vite": "^8.4.4"
+            "vitepress>vite": "^8.4.4",
+            "tar@7": "^7.5.24",
+            "node-gyp": "^13.2.0",
+            "cross-spawn@7": "^7.1.1",
+            "minimatch@9": "^11.0.8",
+            "minimatch@10": "^11.0.8"
         },
         "patchedDependencies": {
             "dbus-next@0.10.2": "patches/dbus-next@0.10.2.patch"
