@@ -12,7 +12,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
-const REPO = 'Wolffyx/remappr'
+const REPO = 'Remappr/remappr'
 const env = Object.fromEntries(
     readFileSync(new URL('../.env.local', import.meta.url), 'utf8')
         .split('\n')

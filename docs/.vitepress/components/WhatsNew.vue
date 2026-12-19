@@ -15,7 +15,7 @@ import { type ChangelogRelease, data as releases } from '../data/releases.data'
 import NewsCard from './NewsCard.vue'
 import ReleaseEntry from './ReleaseEntry.vue'
 
-const REPO = 'https://github.com/Wolffyx/remappr'
+const REPO = 'https://github.com/Remappr/remappr'
 
 type Entry =
     | { kind: 'news'; at: number; item: NewsItem }

@@ -38,15 +38,15 @@ const targets = [
         link: 'src/firmware',
         repoDir: 'remapprClientFirmware',
         srcSub: 'src',
-        url: 'https://github.com/Wolffyx/remapprClientFirmware.git',
+        url: 'https://github.com/Remappr/clientFirmware.git',
     },
     {
         name: 'ui',
         link: 'src/renderer/src/ui',
-        repoDir: 'remapprUI', // remote: github.com/Wolffyx/remapprUI
+        repoDir: 'remapprUI', // remote: github.com/Remappr/UIComponents
         umbrellaDir: 'remappr-ui', // local umbrella folder name
         srcSub: 'src/ui',
-        url: 'https://github.com/Wolffyx/remapprUI.git',
+        url: 'https://github.com/Remappr/UIComponents.git',
     },
     {
         name: 'builder',

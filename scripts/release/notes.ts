@@ -27,8 +27,8 @@ export interface Sibling {
 }
 
 export const SIBLINGS: Sibling[] = [
-    { name: 'firmware', repo: 'Wolffyx/remapprClientFirmware', private: false },
-    { name: 'ui', repo: 'Wolffyx/remapprUI', private: false },
+    { name: 'firmware', repo: 'Remappr/clientFirmware', private: false },
+    { name: 'ui', repo: 'Remappr/UIComponents', private: false },
     { name: 'builder', repo: 'Wolffyx/remapprBuilder', private: true },
 ]
 

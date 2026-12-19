@@ -234,4 +234,4 @@ HID, …) can be added if demand appears. Want to add one? See
 ---
 
 The authoritative, per-behavior status table also lives in the
-[project README](https://github.com/Wolffyx/remappr#readme).
+[project README](https://github.com/Remappr/remappr#readme).

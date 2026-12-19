@@ -19,7 +19,7 @@ needs only the open-source license below.
 ## 1. The app and its license
 
 The Remappr app is open source under the
-[Apache License 2.0](https://github.com/Wolffyx/remappr/blob/main/LICENSE).
+[Apache License 2.0](https://github.com/Remappr/remappr/blob/main/LICENSE).
 The Builder is not open source: it is licensed to you under section 5.
 
 ## 2. Flashing firmware is at your own risk

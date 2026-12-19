@@ -5,7 +5,7 @@ import { app, BrowserWindow } from 'electron'
 import { IpcEvents, type UpdateAvailablePayload } from '../shared/ipc-types'
 import { compareVersions } from '../shared/semver'
 
-const REPO_OWNER = 'Wolffyx'
+const REPO_OWNER = 'Remappr'
 const REPO_NAME = 'remappr'
 const RELEASES_LATEST = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`
 
