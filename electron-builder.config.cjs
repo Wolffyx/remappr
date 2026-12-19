@@ -249,5 +249,5 @@ module.exports = {
     // releases. It makes electron-builder write app-update.yml into the app
     // and latest*.yml (+ .blockmap) beside the installers; build-release.yml
     // uploads them (`--publish never`: CI uploads, not electron-builder).
-    publish: [{ provider: 'github', owner: 'Wolffyx', repo: 'remappr' }],
+    publish: [{ provider: 'github', owner: 'Remappr', repo: 'remappr' }],
 }

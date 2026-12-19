@@ -126,6 +126,6 @@ readiness check and shows what is missing — see
 
 ::: info Roadmap
 Behavior coverage continues to expand per firmware. The
-[project README](https://github.com/Wolffyx/remappr#readme) tracks
+[project README](https://github.com/Remappr/remappr#readme) tracks
 the detailed, per-behavior status matrix (done / in-progress / planned).
 :::

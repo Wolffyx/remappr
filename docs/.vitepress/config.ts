@@ -220,12 +220,12 @@ export default defineConfig({
         socialLinks: [
             {
                 icon: 'github',
-                link: 'https://github.com/Wolffyx/remappr',
+                link: 'https://github.com/Remappr/remappr',
             },
         ],
 
         editLink: {
-            pattern: 'https://github.com/Wolffyx/remappr/edit/main/docs/:path',
+            pattern: 'https://github.com/Remappr/remappr/edit/main/docs/:path',
             text: 'Edit this page on GitHub',
         },
 

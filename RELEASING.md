@@ -138,7 +138,7 @@ stable package is published to production.
 - Builder repo (`Wolffyx/remapprBuilder`) → Settings → Secrets and variables
   → Actions: variable `PUBLISH_URLS` = the production and staging Supabase URLs
   (space-separated); secret `APP_DISPATCH_TOKEN` = a fine-grained token with
-  _Contents: read and write_ on `Wolffyx/remappr`, so builder releases
+  _Contents: read and write_ on `Remappr/remappr`, so builder releases
   redeploy the sites.
 - `REMAPPR_BUILDER` = `package` (repository variable here) switches public
   builds to the delivered builder (see [Builder releases](#builder-releases)).
