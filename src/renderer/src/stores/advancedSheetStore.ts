@@ -1,6 +1,7 @@
 // pattern-check: skip — non-persisted zustand UI slice for the Advanced bottom sheet, mirrors rgbSheetStore
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
+import type { BehaviorCollection } from '@firmware/behaviorEditing'
 
 /**
  * Visibility + active section of the Advanced editing bottom sheet (dynamic
@@ -9,14 +10,22 @@ import { devtools } from 'zustand/middleware'
  * renders the sheet in the bottom dock stay decoupled. Exactly mirrors
  * rgbSheetStore; the two sheets are mutually exclusive in the dock. Session-only.
  */
-export type AdvancedSheetSection = 'td' | 'combo' | 'ko' | 'ark' | 'macros'
+export type AdvancedSheetSection =
+    | 'td'
+    | 'combo'
+    | 'ko'
+    | 'ark'
+    | 'macros'
+    // A behaviorEditing collection, on a device whose adapter has the facade.
+    | BehaviorCollection
+    // A mouse or joystick's layered button map.
+    | 'buttons'
 
 interface AdvancedSheetState {
     open: boolean
     section: AdvancedSheetSection
     setOpen: (open: boolean) => void
     openAt: (section: AdvancedSheetSection) => void
-    toggle: () => void
     setSection: (section: AdvancedSheetSection) => void
 }
 
@@ -26,7 +35,6 @@ const useAdvancedSheetStore = create<AdvancedSheetState>()(
         section: 'macros',
         setOpen: (open) => set({ open }),
         openAt: (section) => set({ open: true, section }),
-        toggle: () => set((s) => ({ open: !s.open })),
         setSection: (section) => set({ section }),
     })),
 )

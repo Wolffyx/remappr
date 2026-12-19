@@ -11,6 +11,7 @@ import {
     Usb,
     X,
 } from 'lucide-react'
+import { AppSelect } from '@/ui/app-select'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 import { cn } from '@/lib/cn'
@@ -30,9 +31,18 @@ export interface DeviceCardProps {
     disabled?: boolean
     canRename?: boolean
     onRename?: (newName: string) => void
+    /** Set when the shown name is the user's: saving an empty name drops it. */
+    onClearName?: () => void
     onForget?: () => void
     /** Cached real base-layer layout — when present, the card shows the full preview. */
     preview?: DevicePreviewSnapshot
+    /** The device's links (usb-ids plan Q17): when given, a picker pins the
+     *  one to connect over; '' is the default rank. */
+    links?: { value: string; label: string }[]
+    link?: string
+    onLinkChange?: (link: string) => void
+    /** One short line beside the name, e.g. how a node behind a dongle is reached. */
+    note?: string
 }
 
 // pattern-check: skip — StatusBadge + STATUS_CONFIG moved verbatim to sibling file
@@ -63,8 +73,13 @@ export function DeviceCard({
     disabled = false,
     canRename = false,
     onRename,
+    onClearName,
     onForget,
     preview,
+    links,
+    link = '',
+    onLinkChange,
+    note,
 }: DeviceCardProps): JSX.Element {
     const isConnecting = status === 'connecting'
     const isConnected = status === 'connected'
@@ -81,7 +96,8 @@ export function DeviceCard({
     }
     const commit = (): void => {
         const next = draft.trim()
-        if (next && next !== name && onRename) onRename(next)
+        if (!next) onClearName?.()
+        else if (next !== name && onRename) onRename(next)
         setEditing(false)
     }
     const cancel = (): void => {
@@ -105,6 +121,9 @@ export function DeviceCard({
                         ref={inputRef}
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
+                        placeholder={
+                            onClearName ? "The device's own name" : undefined
+                        }
                         onKeyDown={(e) => {
                             if (e.key === 'Enter') commit()
                             else if (e.key === 'Escape') cancel()
@@ -135,6 +154,11 @@ export function DeviceCard({
                     <p className="font-semibold truncate text-foreground">
                         {name}
                     </p>
+                    {note && (
+                        <span className="text-xs text-muted-foreground truncate">
+                            {note}
+                        </span>
+                    )}
                     {canRename && onRename && (
                         <Button
                             variant="ghost"
@@ -187,6 +211,31 @@ export function DeviceCard({
                     )}
                 </>
             )}
+        </div>
+    )
+
+    // Stops the card's own click and keys: the menu's events bubble here
+    // through its portal.
+    const linkPicker = links && onLinkChange && (
+        <div
+            role="presentation"
+            className="w-32"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+        >
+            <AppSelect
+                aria-label="Connect over"
+                value={link}
+                onChange={(e) => onLinkChange(e.target.value)}
+                disabled={disabled || isConnecting}
+            >
+                <option value="">Best link</option>
+                {links.map((l) => (
+                    <option key={l.value} value={l.value}>
+                        {l.label}
+                    </option>
+                ))}
+            </AppSelect>
         </div>
     )
 
@@ -294,6 +343,7 @@ export function DeviceCard({
                             <MiniKeyboardPreview
                                 keys={preview.keys}
                                 encoders={preview.encoders}
+                                sliders={preview.sliders}
                                 oneU={20}
                             />
                         </div>
@@ -311,7 +361,10 @@ export function DeviceCard({
                                 {previewSummary(preview)}
                             </span>
                         </div>
-                        <div className="shrink-0">{connectButton}</div>
+                        <div className="flex shrink-0 items-center gap-2">
+                            {linkPicker}
+                            {connectButton}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -361,7 +414,10 @@ export function DeviceCard({
                     </div>
                 </div>
 
-                <div className="shrink-0">{connectButton}</div>
+                <div className="flex shrink-0 items-center gap-2">
+                    {linkPicker}
+                    {connectButton}
+                </div>
             </div>
         </div>
     )

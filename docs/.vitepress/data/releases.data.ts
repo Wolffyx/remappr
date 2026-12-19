@@ -28,7 +28,7 @@ declare const data: ChangelogRelease[]
 export { data }
 
 const RELEASES_API =
-    'https://api.github.com/repos/Wolffyx/remappr/releases?per_page=100'
+    'https://api.github.com/repos/Remappr/remappr/releases?per_page=100'
 
 async function fetchReleases(): Promise<Release[]> {
     // CI passes its token so the build isn't caught by the anonymous rate

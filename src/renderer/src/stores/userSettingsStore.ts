@@ -1,6 +1,10 @@
 // pattern-check: skip — store schema migration to per-firmware scoping
 import { create } from 'zustand'
 import { createJSONStorage, devtools, persist } from 'zustand/middleware'
+import { type BoardSourceConfig, cleanBoardSource } from '@/lib/boardSources'
+
+/** How a device is reached: a transport, or through a dongle it is bonded to. */
+export type LinkKind = 'serial' | 'ble' | 'hid' | 'dongle'
 
 export type KeyDisplayMode = 'displayName' | 'binding' | 'hidden'
 /** A firmware-family id declared by an adapter (FirmwareAdapter.category).
@@ -49,9 +53,12 @@ export const DEFAULT_PINNED_TOOLS = ['heatmap', 'live', 'dynamic', 'lighting']
 const DEFAULT_FIRMWARE_KEY = '_default'
 
 // pattern-check: skip — additive optional fields on existing settings interface
+/** Which builder packages this device takes: stable only, or betas too. */
+export type BuilderChannel = 'stable' | 'beta'
+
 interface UserSettingsState {
-    theme: 'dark' | 'light'
     autosave: boolean
+    builderChannel: BuilderChannel
     autoLoadLayout: boolean
     /** When on, a wiped-but-known keyboard is silently restored from its backup
      *  on reconnect instead of prompting. See profileBackupStore / restoreProfile. */
@@ -80,10 +87,21 @@ interface UserSettingsState {
     pinnedDevices: string[]
     /** Roster keys, most recently opened first. */
     recentDevices: string[]
+    /** Per-device pinned link (usb-ids plan Q17), by identity uid: the
+     *  transport kind tried before the default USB > BLE > serial rank. */
+    preferredLinks: Record<string, LinkKind>
     seenBuilderTour: boolean
     /** Version of the last launch; a newer one on start opens "what's new".
      *  null until the first launch records it. */
     lastRunVersion: string | null
+    /** Board sources in priority order (plan §4.7); the built-in snapshot is
+     *  always last and not listed. Never holds a token. */
+    boardSources: BoardSourceConfig[]
+    addBoardSource: (source: BoardSourceConfig) => void
+    updateBoardSource: (id: string, patch: Partial<BoardSourceConfig>) => void
+    removeBoardSource: (id: string) => void
+    /** Move a source up (-1) or down (+1) in priority. */
+    moveBoardSource: (id: string, delta: -1 | 1) => void
     setLastRunVersion: (version: string) => void
     setSeenBuilderTour: (seen: boolean) => void
     setCapStyle: (style: CapStyle) => void
@@ -100,8 +118,10 @@ interface UserSettingsState {
     setLayerList: (style: LayerListStyle) => void
     togglePinnedDevice: (key: string) => void
     markDeviceUsed: (key: string) => void
-    setTheme: (theme: 'dark' | 'light') => void
+    /** Pin `uid` to a link kind; null goes back to the default rank. */
+    setPreferredLink: (uid: string, link: LinkKind | null) => void
     setAutosave: (enabled: boolean) => void
+    setBuilderChannel: (channel: BuilderChannel) => void
     setAutoLoadLayout: (enabled: boolean) => void
     setAutoRestoreProfile: (enabled: boolean) => void
     setAutoConnectDeviceId: (id: string | null) => void
@@ -117,8 +137,8 @@ const useUserSettingsStore = create<UserSettingsState>()(
     devtools(
         persist(
             (set, get) => ({
-                theme: 'light',
                 autosave: false,
+                builderChannel: 'stable',
                 autoLoadLayout: false,
                 autoRestoreProfile: false,
                 autoConnectDeviceId: null,
@@ -138,8 +158,43 @@ const useUserSettingsStore = create<UserSettingsState>()(
                 layerList: 'scroll',
                 pinnedDevices: [],
                 recentDevices: [],
+                // New field: persist's default merge fills it for old saves.
+                preferredLinks: {},
                 seenBuilderTour: false,
                 lastRunVersion: null,
+                boardSources: [],
+                addBoardSource: (source) =>
+                    set((s) => {
+                        const clean = cleanBoardSource(source)
+                        if (
+                            !clean ||
+                            s.boardSources.some((b) => b.id === clean.id)
+                        )
+                            return {}
+                        return { boardSources: [...s.boardSources, clean] }
+                    }),
+                updateBoardSource: (id, patch) =>
+                    set((s) => ({
+                        boardSources: s.boardSources.map((b) =>
+                            b.id === id
+                                ? (cleanBoardSource({ ...b, ...patch, id }) ??
+                                  b)
+                                : b,
+                        ),
+                    })),
+                removeBoardSource: (id) =>
+                    set((s) => ({
+                        boardSources: s.boardSources.filter((b) => b.id !== id),
+                    })),
+                moveBoardSource: (id, delta) =>
+                    set((s) => {
+                        const list = [...s.boardSources]
+                        const i = list.findIndex((b) => b.id === id)
+                        const j = i + delta
+                        if (i < 0 || j < 0 || j >= list.length) return {}
+                        ;[list[i], list[j]] = [list[j], list[i]]
+                        return { boardSources: list }
+                    }),
                 setLastRunVersion: (lastRunVersion) => set({ lastRunVersion }),
                 setSeenBuilderTour: (seenBuilderTour) =>
                     set({ seenBuilderTour }),
@@ -176,8 +231,15 @@ const useUserSettingsStore = create<UserSettingsState>()(
                             ...s.recentDevices.filter((k) => k !== key),
                         ].slice(0, RECENT_DEVICES_MAX),
                     })),
-                setTheme: (theme) => set({ theme }),
+                setPreferredLink: (uid, link) =>
+                    set((s) => {
+                        const next = { ...s.preferredLinks }
+                        if (link) next[uid] = link
+                        else delete next[uid]
+                        return { preferredLinks: next }
+                    }),
                 setAutosave: (enabled) => set({ autosave: enabled }),
+                setBuilderChannel: (builderChannel) => set({ builderChannel }),
                 setAutoLoadLayout: (enabled) =>
                     set({ autoLoadLayout: enabled }),
                 setAutoRestoreProfile: (enabled) =>
@@ -205,7 +267,7 @@ const useUserSettingsStore = create<UserSettingsState>()(
             {
                 name: 'user-settings-store',
                 storage: createJSONStorage(() => localStorage),
-                version: 11,
+                version: 12,
                 migrate: (persisted: unknown, version: number) => {
                     if (!persisted || typeof persisted !== 'object') {
                         return persisted as Partial<UserSettingsState>
@@ -326,6 +388,10 @@ const useUserSettingsStore = create<UserSettingsState>()(
                                 ),
                             ]
                         }
+                    }
+                    if (version < 12) {
+                        // Board sources (plan §4.7): none configured yet.
+                        p.boardSources = []
                     }
                     return p as Partial<UserSettingsState>
                 },

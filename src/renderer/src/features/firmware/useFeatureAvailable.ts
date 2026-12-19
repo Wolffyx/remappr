@@ -2,6 +2,7 @@
 import type { KeyboardService } from '@firmware'
 import { supportsConfigEditing } from '@firmware/configEditing'
 import useConnectionStore from '@/stores/connectionStore'
+import { behaviorEditingOf } from '@/features/behaviorEditing/api'
 import { serviceHasFamily } from './behaviorFamily'
 
 type ServiceProbe = (s: KeyboardService) => unknown
@@ -10,6 +11,9 @@ export const FEATURE_PROBES = {
     encoders: (s) => s.encoders,
     dynamic: (s) => s.dynamic,
     macros: (s) => s.macros,
+    // The Advanced dock has something to show: fixed-slot entries, macros, or
+    // the behaviorEditing collections (on any input node, mice included).
+    behaviorSheet: (s) => s.dynamic || s.macros || behaviorEditingOf(s),
     keyTest: (s) => s.keyTest,
     wireless: (s) => s.wireless,
     rgb: (s) => s.rgb,
@@ -29,6 +33,9 @@ export const FEATURE_PROBES = {
     // A keyboard with a battery whose config blob carries its power timeouts
     // (node.power). Mice and joysticks show theirs in Device settings.
     power: (s) => s.capabilities.power?.battery && supportsConfigEditing(s),
+    // A keyboard whose firmware draws screens from its config; the dialog
+    // lists its displays. Mice and joysticks show theirs in Device settings.
+    displays: (s) => s.screens && supportsConfigEditing(s),
     // A keyboard whose firmware describes its parts (PART namespace): the
     // key matrix's scan and debounce settings. Mice and joysticks show their
     // parts in Device settings.

@@ -184,6 +184,16 @@ export default defineConfig({
                     ],
                 },
             ],
+            '/legal/': [
+                {
+                    text: 'Legal',
+                    items: [
+                        { text: 'Privacy policy', link: '/legal/privacy' },
+                        { text: 'Terms of service', link: '/legal/terms' },
+                        { text: 'Refund policy', link: '/legal/refunds' },
+                    ],
+                },
+            ],
             '/dev/': [
                 {
                     text: 'Developers',
@@ -199,6 +209,7 @@ export default defineConfig({
                             link: '/dev/adding-a-firmware-target',
                         },
                         { text: 'Contributing', link: '/dev/contributing' },
+                        { text: 'Operations', link: '/dev/operations' },
                     ],
                 },
             ],
@@ -209,17 +220,18 @@ export default defineConfig({
         socialLinks: [
             {
                 icon: 'github',
-                link: 'https://github.com/Wolffyx/remappr',
+                link: 'https://github.com/Remappr/remappr',
             },
         ],
 
         editLink: {
-            pattern: 'https://github.com/Wolffyx/remappr/edit/main/docs/:path',
+            pattern: 'https://github.com/Remappr/remappr/edit/main/docs/:path',
             text: 'Edit this page on GitHub',
         },
 
         footer: {
-            message: 'Released under the Apache-2.0 License.',
+            message:
+                'Released under the Apache-2.0 License. · <a href="/legal/privacy">Privacy</a> · <a href="/legal/terms">Terms</a> · <a href="/legal/refunds">Refunds</a>',
             copyright: 'Remappr',
         },
     },

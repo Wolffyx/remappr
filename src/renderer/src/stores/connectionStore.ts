@@ -1,9 +1,9 @@
 // pattern-check: skip mechanical drop-field codemod — removes RpcConnection from store; service is the sole connection handle
 // Pattern check: no GoF pattern (-) — rejected — additive zustand store slice for keyCatalog; existing store already exists, no abstraction needed.
-import { create, StateCreator } from 'zustand'
+import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import type { KeyCatalog } from '@firmware/catalog/types'
-import type { KeyboardService } from '@firmware/service'
+import type { KeyboardService, MemberView } from '@firmware/service'
 import type { LockState } from '@firmware/types'
 import useDynamicCatalogStore from '@/stores/dynamicCatalogStore'
 import useConfigStore from '@/stores/configStore'
@@ -34,6 +34,36 @@ let lastHwDefaultLayer: number | null = null
 // defaultLayerUnsub, for the same reason.
 let configReseedUnsub: (() => void) | null = null
 
+// A device switch is replacing the open device. The device being left closes
+// during it (on a one-link transport the next device's open closes it), and
+// that close must not clear the connection the switch is about to fill.
+let switching = false
+
+// Services closeDevices is closing on purpose: their close report is no
+// dropped link, so it must not start a failover (usb-ids plan Q18).
+const closingOnPurpose = new WeakSet<KeyboardService>()
+
+/** activeNodeId of a member view: past every dongle short-id (u16), so a
+ *  member never marks a dongle node with the same number as open. */
+export const MEMBER_VIEW_ID = 0x10000
+
+/** True once closeDevices started closing `service` on purpose. */
+export function isClosingOnPurpose(service: KeyboardService): boolean {
+    return closingOnPurpose.has(service)
+}
+
+/** A service's lock state; 'locked' when the read fails. */
+export async function readLockState(
+    service: KeyboardService,
+): Promise<LockState> {
+    try {
+        return await service.getLockState()
+    } catch (err) {
+        console.warn('getLockState failed', err)
+        return 'locked'
+    }
+}
+
 // Seed (and later re-seed, via reseedConfigIfStale) the config store's
 // source-of-truth from the device. getConfigSource returns COMMITTED truth
 // (staged edits excluded), so running this after a commit mirrors the
@@ -61,6 +91,12 @@ function seedConfigFromService(
         })
 }
 
+/** The devices a switch or disconnect closes. */
+export type OpenDevices = Pick<
+    ConnectionState,
+    'service' | 'parentService' | 'connectionAbort'
+>
+
 interface ConnectionState {
     service: KeyboardService | null
     /** When viewing a behind-dongle node, the dongle's own service — stashed so
@@ -78,8 +114,14 @@ interface ConnectionState {
     connectionAbort: AbortController
     /** Identity of the listed device being connected — bridges connect → preview capture.
      *  `id` is the session's connect handle, `key` the stable per-device key
-     *  (deviceKey) that snapshots, backups and auto-connect are stored under. */
-    lastConnectedDevice: { id: string; label: string; key: string } | null
+     *  (deviceKey) that snapshots, backups and auto-connect are stored under,
+     *  `uid` the identity uid (failover finds the device's other links by it). */
+    lastConnectedDevice: {
+        id: string
+        label: string
+        key: string
+        uid?: string
+    } | null
     setService: (
         service: KeyboardService | null,
         communication?: 'serial' | 'ble' | 'hid',
@@ -90,16 +132,24 @@ interface ConnectionState {
     /** Show a newly connected service together with its lock state. The store
      *  holds 'locked' until a service's state is read, so publishing the
      *  service first drew the locked screen for a moment on every board with
-     *  an 'editor' lock (ZMK). Reads the state, sets it, then the service. */
+     *  an 'editor' lock (ZMK). Reads the state (unless given, which publishes
+     *  in the same tick), sets it, then the service. */
     publishService: (
         service: KeyboardService,
         communication?: 'serial' | 'ble' | 'hid',
+        lockState?: LockState,
     ) => Promise<void>
-    setKeyCatalog: (catalog: KeyCatalog | null) => void
+    /** A service reports it closed: the connection clears only while that
+     *  service is the device shown (or the dongle under its node view) and no
+     *  switch is replacing it. */
+    serviceClosed: (service: KeyboardService) => void
+    /** Mark a device switch as running (see `serviceClosed`). */
+    setSwitching: (on: boolean) => void
+    /** Close these devices — the service, the dongle under a node view — and
+     *  abort their connection. Leaves the store alone. */
+    closeDevices: (open: OpenDevices) => Promise<void>
     setConnectionAbort: (abort: AbortController) => void
     resetConnection: () => void
-    showConnectionModal: boolean
-    setShowConnectionModal: (visible: boolean) => void
     /** Re-seed configStore from the device if a save landed since the last seed
      *  (configStore.stale). Called by freshness-sensitive consumers (Download
      *  modal, Builder) right before they read — keeps the post-save hot path free
@@ -109,6 +159,12 @@ interface ConnectionState {
      *  stashing the current (dongle) service as `parentService`. Asks first
      *  when the device being left holds unsaved edits (leaveGuardStore). */
     openNode: (id: number) => Promise<void>
+    /** Open cluster member `member`, reached through its coordinator node
+     *  behind the dongle shown now, the same way as openNode. */
+    openMember: (member: MemberView) => Promise<void>
+    /** Show `view`, a node opened through the dongle service shown now, as
+     *  the active service (the dongle kept as `parentService`). */
+    showNode: (view: KeyboardService, id: number) => void
     /** Return from a node view to the stashed dongle service. No-op off a node.
      *  Asks first when the node holds unsaved edits. */
     returnToParent: () => Promise<void>
@@ -117,24 +173,9 @@ interface ConnectionState {
     disconnect: () => Promise<boolean>
 }
 
-const connectionMiddleware =
-    (config: StateCreator<ConnectionState>): StateCreator<ConnectionState> =>
-    (set, get, api) =>
-        config(
-            (args, replace) => {
-                const next = args as Partial<ConnectionState>
-                if ('service' in next) {
-                    set({ showConnectionModal: next.service === null })
-                }
-                set(args, replace as false | undefined)
-            },
-            get,
-            api,
-        )
-
 const useConnectionStore = create<ConnectionState>()(
     devtools(
-        connectionMiddleware((set, get) => ({
+        (set, get) => ({
             service: null,
             parentService: null,
             activeNodeId: null,
@@ -305,28 +346,60 @@ const useConnectionStore = create<ConnectionState>()(
                         id: device.id,
                         label: device.label,
                         key: deviceKey(device),
+                        uid: device.uid,
                     },
                 }),
             setDeviceName: (name) => set({ deviceName: name }),
             setLockState: (state) => set({ lockState: state }),
-            publishService: async (service, communication) => {
-                let lockState: LockState = 'locked'
-                try {
-                    lockState = await service.getLockState()
-                } catch (err) {
-                    console.warn('getLockState failed', err)
-                }
+            publishService: async (service, communication, known) => {
+                const lockState = known ?? (await readLockState(service))
                 get().setLockState(lockState)
                 get().setService(service, communication)
             },
-            setKeyCatalog: (catalog) => set({ keyCatalog: catalog }),
+            serviceClosed: (closed) => {
+                if (switching) return
+                const { service, parentService } = get()
+                if (service !== closed && parentService !== closed) return
+                set({ deviceName: null })
+                get().setService(null)
+            },
+            setSwitching: (on) => {
+                switching = on
+            },
+            closeDevices: async ({
+                service,
+                parentService,
+                connectionAbort,
+            }) => {
+                if (!service) return
+                closingOnPurpose.add(service)
+                if (parentService) closingOnPurpose.add(parentService)
+                try {
+                    await service.disconnect()
+                } catch (error) {
+                    console.warn('Failed to disconnect service cleanly', error)
+                }
+                // On a node view, `service.disconnect()` is a no-op on the shared
+                // dongle transport — tear the dongle down too so it doesn't leak.
+                if (parentService && parentService !== service) {
+                    try {
+                        await parentService.disconnect()
+                    } catch (error) {
+                        console.warn(
+                            'Failed to disconnect parent service cleanly',
+                            error,
+                        )
+                    }
+                }
+                connectionAbort.abort('User disconnected')
+            },
             setConnectionAbort: (abort) => set({ connectionAbort: abort }),
             openNode: async (id) => {
                 // The node roster lives on the dongle. When already viewing a node
                 // the dongle is the stashed parent; otherwise it's the live service.
                 if (!(get().parentService ?? get().service)?.nodes) return
                 if (!(await confirmLeave(get().service))) return
-                const { service, parentService, communication } = get()
+                const { service, parentService } = get()
                 const dongle = parentService ?? service
                 if (!dongle?.nodes) return
                 // Relayed read of the node's device-info + active config (may throw
@@ -335,15 +408,32 @@ const useConnectionStore = create<ConnectionState>()(
                 // An editable node (a mouse or a joystick) saves like a device on
                 // its own transport, so it gets the same save-mode controller; a
                 // read-only one passes through unwrapped.
-                const view = withSaveMode(
-                    await dongle.nodes.open(id),
-                    useUserSettingsStore.getState().autosave,
-                )
+                const view = await dongle.nodes.open(id)
                 // The edit history drives the device being left; undoing it
                 // on the next one would edit the wrong device.
                 useUndoRedoStore.getState().reset()
+                set({ parentService: dongle })
+                get().showNode(view, id)
+            },
+            openMember: async (member) => {
+                if (!(get().parentService ?? get().service)?.members) return
+                if (!(await confirmLeave(get().service))) return
+                const { service, parentService } = get()
+                const dongle = parentService ?? service
+                if (!dongle?.members) return
+                const view = await dongle.members.open(member.uid)
+                useUndoRedoStore.getState().reset()
+                set({ parentService: dongle })
+                get().showNode(view, MEMBER_VIEW_ID + member.shortId)
+            },
+            showNode: (node, id) => {
+                const view = withSaveMode(
+                    node,
+                    useUserSettingsStore.getState().autosave,
+                )
+                const { service, parentService, communication } = get()
                 set({
-                    parentService: dongle,
+                    parentService: parentService ?? service,
                     activeNodeId: id,
                     deviceName: view.deviceInfo.name,
                 })
@@ -390,46 +480,15 @@ const useConnectionStore = create<ConnectionState>()(
                 useDynamicCatalogStore.getState().reset()
                 useConfigStore.getState().reset()
             },
-            showConnectionModal: false,
-            setShowConnectionModal: (visible) =>
-                set({ showConnectionModal: visible }),
             disconnect: async () => {
                 if (!(await confirmLeave(get().service))) return false
-                const {
-                    service,
-                    parentService,
-                    connectionAbort,
-                    resetConnection,
-                } = get()
-                if (!service) {
-                    return true
-                }
-
-                try {
-                    await service.disconnect()
-                } catch (error) {
-                    console.warn('Failed to disconnect service cleanly', error)
-                }
-
-                // On a node view, `service.disconnect()` is a no-op on the shared
-                // dongle transport — tear the dongle down too so it doesn't leak.
-                if (parentService && parentService !== service) {
-                    try {
-                        await parentService.disconnect()
-                    } catch (error) {
-                        console.warn(
-                            'Failed to disconnect parent service cleanly',
-                            error,
-                        )
-                    }
-                }
-
-                connectionAbort.abort('User disconnected')
-                resetConnection()
+                if (!get().service) return true
+                await get().closeDevices(get())
+                get().resetConnection()
                 set({ connectionAbort: new AbortController() })
                 return true
             },
-        })),
+        }),
         {
             // The live service sits in this state and the Redux DevTools
             // extension JSON-serializes it on every set. A Vial service holds a

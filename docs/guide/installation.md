@@ -8,7 +8,7 @@ Remappr runs two ways:
   browser device-picker limitations. Recommended for daily use.
 
 All desktop builds are published on the
-[GitHub Releases page](https://github.com/Wolffyx/remappr/releases/latest).
+[GitHub Releases page](https://github.com/Remappr/remappr/releases/latest).
 Artifact names follow `remappr-electron-<version>.<ext>` (e.g.
 `remappr-electron-0.0.12.AppImage`). The Linux tarball additionally carries a
 `-linux` suffix (`remappr-electron-<version>-linux.tar.gz`) — it is **not** a
@@ -30,7 +30,7 @@ app; the AppImage and tarball are distro-agnostic fallbacks.
 ### Arch Linux / Manjaro
 
 ```bash
-curl -LO https://github.com/Wolffyx/remappr/releases/latest/download/remappr-electron-0.0.12.pacman
+curl -LO https://github.com/Remappr/remappr/releases/latest/download/remappr-electron-0.0.12.pacman
 sudo pacman -U remappr-electron-0.0.12.pacman
 ```
 
@@ -40,7 +40,7 @@ package's declared dependencies from the repos automatically.
 ### Debian / Ubuntu
 
 ```bash
-curl -LO https://github.com/Wolffyx/remappr/releases/latest/download/remappr-electron-0.0.12.deb
+curl -LO https://github.com/Remappr/remappr/releases/latest/download/remappr-electron-0.0.12.deb
 sudo apt install ./remappr-electron-0.0.12.deb
 ```
 
@@ -50,7 +50,7 @@ in automatically.
 ### Fedora / RHEL / openSUSE
 
 ```bash
-curl -LO https://github.com/Wolffyx/remappr/releases/latest/download/remappr-electron-0.0.12.rpm
+curl -LO https://github.com/Remappr/remappr/releases/latest/download/remappr-electron-0.0.12.rpm
 sudo dnf install ./remappr-electron-0.0.12.rpm
 ```
 
@@ -200,7 +200,7 @@ built in.
 ## Updating
 
 Grab the newer package from
-[Releases](https://github.com/Wolffyx/remappr/releases/latest) and install it
+[Releases](https://github.com/Remappr/remappr/releases/latest) and install it
 over the old one (`pacman -U` / `apt install` / `dnf install` upgrade in
 place; on macOS replace the app in Applications). Older releases keep their
 notes but their binaries are pruned — always download from the latest release.

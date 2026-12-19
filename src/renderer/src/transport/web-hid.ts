@@ -1,7 +1,12 @@
 // Pattern check: Adapter (Tier 1) — extended — bridges navigator.hid (WebHID) into firmware Transport contract; mirrors src/renderer/src/transport/web-serial.ts.
 import type { Transport } from '@firmware'
 import type { AvailableDevice } from '@/transport/types'
+import type { HidInterfaceDiag } from '@shared/ipc-types'
 import { registerTransport } from '@/transport/adapter/registry'
+import {
+    type HidDiscovery,
+    identifyReport,
+} from '@/transport/adapter/discovery'
 
 export interface HidFilter {
     vendorId?: number
@@ -44,20 +49,119 @@ function deviceMatchesFilters(d: HIDDevice, filters: HidFilter[]): boolean {
     })
 }
 
+const matchesDiscovery = (d: HIDDevice, f: HidDiscovery): boolean =>
+    (!f.vendorIds?.length || f.vendorIds.includes(d.vendorId)) &&
+    d.collections.some(
+        (c) =>
+            (f.usagePage === undefined || c.usagePage === f.usagePage) &&
+            (f.usage === undefined || c.usage === f.usage),
+    )
+
+const errorText = (err: unknown): string =>
+    err instanceof Error ? err.message : String(err)
+
+// What the last listing saw, per granted device (settings → Diagnostics).
+let lastDiagnostics: HidInterfaceDiag[] = []
+
+export function lastWebHidDiagnostics(): HidInterfaceDiag[] {
+    return lastDiagnostics
+}
+
+/** A granted device's diagnostics record, its identity Feature report read
+ *  when the matching filter names one (a read; opened and closed when it was
+ *  not open already). */
+async function grantedDiag(
+    d: HIDDevice,
+    id: string,
+    identity: HidDiscovery[],
+): Promise<HidInterfaceDiag> {
+    const filter = identity.findIndex((f) => matchesDiscovery(d, f))
+    const want = identity.find(
+        (f) => f.identityReport && matchesDiscovery(d, f),
+    )?.identityReport
+    const c = d.collections[0]
+    const base: HidInterfaceDiag = {
+        path: id,
+        vendorId: d.vendorId,
+        productId: d.productId,
+        ...(c?.usagePage !== undefined ? { usagePage: c.usagePage } : {}),
+        ...(c?.usage !== undefined ? { usage: c.usage } : {}),
+        ...(d.productName ? { product: d.productName } : {}),
+        filter,
+        identity: 'not-asked',
+    }
+    if (!want) return base
+    const wasOpen = d.opened
+    try {
+        if (!wasOpen) await d.open()
+    } catch (err) {
+        return { ...base, identity: 'open-failed', error: errorText(err) }
+    }
+    try {
+        const view = await d.receiveFeatureReport(want.reportId)
+        return {
+            ...base,
+            identity: 'read',
+            identityReport: Array.from(
+                featurePayload(view, want.reportId, want.length),
+            ),
+        }
+    } catch (err) {
+        return { ...base, identity: 'read-failed', error: errorText(err) }
+    } finally {
+        if (!wasOpen && d.opened) await d.close().catch(() => undefined)
+    }
+}
+
 export async function listGrantedDevices(
     filters: HidFilter[],
+    identity: HidDiscovery[] = [],
 ): Promise<AvailableDevice[]> {
     if (!hasWebHid()) return []
     const devices = await navigator.hid.getDevices()
     deviceRegistry.clear()
-    const result: AvailableDevice[] = []
-    devices.forEach((d, i) => {
-        if (!deviceMatchesFilters(d, filters)) return
-        const id = makeId(d, i)
+    const granted = devices.map((d, i) => ({ d, id: makeId(d, i) }))
+    // Every granted device gets a record, matched or not: a device granted
+    // but filtered out is what the diagnostics panel is for. A timer re-list
+    // reads again only the devices that list nodes; the rest keep their last
+    // record.
+    const only = liveOnly
+    liveOnly = false
+    const diags = await Promise.all(
+        granted.map(({ d, id }) => {
+            const last = lastDiag.get(d)
+            return only && last && !listsNodes(last)
+                ? { ...last, path: id }
+                : grantedDiag(d, id, identity)
+        }),
+    )
+    granted.forEach(({ d }, i) => lastDiag.set(d, diags[i]))
+    lastDiagnostics = diags
+    const listed = granted.flatMap(({ d, id }, i): AvailableDevice[] => {
+        if (!deviceMatchesFilters(d, filters)) return []
         deviceRegistry.set(id, d)
-        result.push({ id, label: deviceLabel(d) })
+        const report = diags[i].identityReport
+        const known = report
+            ? identifyReport(Uint8Array.from(report))
+            : undefined
+        return [{ id, label: deviceLabel(d), ...known }]
     })
-    return result
+    liveListed = listed.some((d) => d.nodes)
+    return listed
+}
+
+// A listed device's identity lists nodes (a dongle): list again on a timer, so
+// a node coming or going shows (WebHID has no event for it).
+let liveListed = false
+const LIVE_POLL_MS = 2_000
+// The next listing was asked for by that timer.
+let liveOnly = false
+// Each granted device's record from the listing before.
+const lastDiag = new WeakMap<HIDDevice, HidInterfaceDiag>()
+
+function listsNodes(diag: HidInterfaceDiag): boolean {
+    const report = diag.identityReport
+    return !!report && !!identifyReport(Uint8Array.from(report))?.nodes
 }
 
 async function openTransport(device: HIDDevice): Promise<Transport> {
@@ -145,7 +249,28 @@ async function openTransport(device: HIDDevice): Promise<Transport> {
         writable,
         vid: device.vendorId,
         pid: device.productId,
+        feature: {
+            send: (reportId, payload) =>
+                device.sendFeatureReport(reportId, payload.slice()),
+            receive: async (reportId, length) => {
+                const view = await device.receiveFeatureReport(reportId)
+                return featurePayload(view, reportId, length)
+            },
+        },
     }
+}
+
+// pattern-check: skip — one pure byte-normalising helper beside the transport, no abstraction.
+/** Chrome hands a numbered feature report back with its id in front; the
+ *  Transport contract wants the payload alone. */
+export function featurePayload(
+    view: DataView,
+    reportId: number,
+    length: number,
+): Uint8Array {
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
+    const prefixed = bytes.length > length && bytes[0] === reportId
+    return (prefixed ? bytes.subarray(1) : bytes).slice(0, length)
 }
 
 export async function connectToGrantedDevice(
@@ -188,7 +313,13 @@ export function onDevicesChanged(cb: () => void): () => void {
     const handler = (): void => cb()
     navigator.hid.addEventListener('connect', handler)
     navigator.hid.addEventListener('disconnect', handler)
+    const timer = setInterval(() => {
+        if (!liveListed) return
+        liveOnly = true
+        cb()
+    }, LIVE_POLL_MS)
     return () => {
+        clearInterval(timer)
         navigator.hid.removeEventListener('connect', handler)
         navigator.hid.removeEventListener('disconnect', handler)
     }
@@ -200,11 +331,12 @@ registerTransport({
     create(ctx) {
         if (!hasWebHid()) return null
         const filters = ctx.hidFilters()
+        const identity = ctx.hidDiscoveryAll()
         return {
             label: 'HID',
             communication: 'hid',
             pick_and_connect: {
-                list: () => listGrantedDevices(filters),
+                list: () => listGrantedDevices(filters, identity),
                 connect: connectToGrantedDevice,
             },
             request_new: () => requestAndConnect(filters),

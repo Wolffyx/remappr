@@ -1,5 +1,5 @@
 // pattern-check: skip — drop unused interfaces (SerialConnectionState, ActiveConnection, TransportEventEmitter), no new logic
-import type { Transport } from '@firmware'
+import type { ListedNode, Transport } from '@firmware'
 
 export interface AvailableDevice {
     label: string
@@ -9,6 +9,13 @@ export interface AvailableDevice {
      *  device reports (its USB serial number). Per-device state is stored
      *  under it; see deviceKey. */
     key?: string
+    /** The physical device behind this link (identity uid, hex), when its
+     *  firmware told before connecting; links of one uid list as one device. */
+    uid?: string
+    /** The config_version that firmware reported with the uid, if any. */
+    configVersion?: number
+    /** The devices it relays to (a dongle's nodes), from its identity. */
+    nodes?: ListedNode[]
 }
 
 /**
@@ -20,13 +27,6 @@ export type TransportFactory = {
     label: string
     communication: 'serial' | 'ble' | 'hid'
     isWireless?: boolean
-    /**
-     * The host holds ONE connection across every transport with this flag
-     * (Electron's main process): opening one closes whatever else is open.
-     * Switching devices must then close the current one before opening the
-     * next, since the old one can't survive the open anyway.
-     */
-    exclusive?: boolean
     connect?: () => Promise<Transport>
     pick_and_connect?: {
         list: () => Promise<Array<AvailableDevice>>
@@ -42,4 +42,10 @@ export type TransportFactory = {
     renameDevice?: (device: AvailableDevice, name: string) => void
     /** Revoke browser permission for a paired device (browser only). */
     forgetDevice?: (device: AvailableDevice) => Promise<void>
+    /**
+     * Holds one open link per transport: opening a device here closes the
+     * one already open on it (Electron's main process). A device switch on
+     * the same transport closes the current device first.
+     */
+    singleLink?: boolean
 }

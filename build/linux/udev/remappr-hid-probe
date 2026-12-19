@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later WITH GPL-3.0-linking-exception
+#
+# udev helper: is /dev/<hidrawN> a Remappr control interface? Prints
+# REMAPPR_CONTROL=1 when its HID report descriptor opens with the Remappr usage
+# pair 0xFF52:0x52 (Usage Page 06 52 FF, Usage 09 52), whatever the USB vendor
+# id, so a board maker's own ids need no rule of their own. Reads only the
+# descriptor sysfs already exposes; never opens the device.
+#
+#   IMPORT{program}="remappr-hid-probe %k"     (70-remappr.rules)
+#
+# REMAPPR_SYSFS overrides /sys (tests).
+
+desc="${REMAPPR_SYSFS:-/sys}/class/hidraw/$1/device/report_descriptor"
+[ -r "$desc" ] || exit 0
+head=$(od -An -tx1 -N5 "$desc" 2>/dev/null | tr -d ' \n')
+[ "$head" = "0652ff0952" ] && echo "REMAPPR_CONTROL=1"
+exit 0

@@ -27,9 +27,10 @@ export function DeviceSnapshotCapture(): null {
         // tile previews itself from its source.
         if (!service || !loaded || !ready || service.capabilities.demo) return
         if (service.deviceInfo.firmware === GENERIC_FIRMWARE) return
-        // A node opened through the dongle is not the device the card lists:
-        // its snapshot would land on the dongle's card.
-        if (viewingNode) return
+        // A node opened through the dongle has its own card, keyed by its uid
+        // (not the dongle's key the connection holds); one without a uid has
+        // no card to show it on.
+        if (viewingNode && !service.deviceInfo.uid) return
         const { model, index } = loaded
         const categories = Object.fromEntries(
             model.controls.map((c) => [
@@ -37,7 +38,9 @@ export function DeviceSnapshotCapture(): null {
                 bindingSummary(c, bindings, index).cat,
             ]),
         )
-        const key = lastConnectedDevice?.key ?? service.deviceInfo.name
+        const key = viewingNode
+            ? service.deviceInfo.uid!
+            : (lastConnectedDevice?.key ?? service.deviceInfo.name)
         const signature = `${key}|${model.controls.length}|${JSON.stringify(categories)}`
         if (signature === lastSignature.current) return
         lastSignature.current = signature

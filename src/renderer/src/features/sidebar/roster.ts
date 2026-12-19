@@ -36,6 +36,27 @@ export interface RosterEntry {
     open: () => Promise<void>
 }
 
+/** A listed device that a dongle also reaches (same uid, usb-ids plan Q21):
+ *  one entry, its own link opening it, the dongle named as another way. When
+ *  the device is open through the dongle (`active`), the entry is the one
+ *  shown and opening it does nothing. */
+export function withDongleLink(
+    e: RosterEntry,
+    secured: boolean,
+    active: boolean,
+    battery?: ShownBattery,
+): RosterEntry {
+    const detail = `${e.detail} · ${secured ? 'via dongle' : 'dongle'}`
+    if (!active) return { ...e, detail }
+    return {
+        ...e,
+        detail,
+        active: true,
+        ...(battery ? { battery } : {}),
+        open: async (): Promise<void> => {},
+    }
+}
+
 /** The strip shows at most this many icons before "+N". */
 export const STRIP_MAX = 5
 

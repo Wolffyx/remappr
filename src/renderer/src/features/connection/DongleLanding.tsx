@@ -26,7 +26,7 @@ import useConnectionStore from '@/stores/connectionStore'
 import { Button } from '@/ui/button'
 import { Label } from '@/ui/label'
 import { Switch } from '@/ui/switch'
-import type { NodeView } from '@firmware/service'
+import type { MemberView, NodeView } from '@firmware/service'
 import { DongleSettingsPanel } from '@/features/device/DongleSettingsPanel'
 import { DongleBody } from '@/features/device/DongleBody'
 import { DongleRadioPanel } from '@/features/device/DongleRadioPanel'
@@ -49,11 +49,18 @@ function nodeStatus(n: NodeView): string {
     return `${link}${rssi}${hops}`
 }
 
+/** A member's name: what it is and its cluster short-id. */
+function memberLabel(m: MemberView): string {
+    const kind = m.kind ? m.kind[0].toUpperCase() + m.kind.slice(1) : 'Member'
+    return `${kind} 0x${m.shortId.toString(16).padStart(4, '0')}`
+}
+
 export function DongleLanding(): JSX.Element {
     // Field-scoped selectors — avoids re-rendering on unrelated store changes.
     const service = useConnectionStore((s) => s.service)
     const communication = useConnectionStore((s) => s.communication)
     const openNode = useConnectionStore((s) => s.openNode)
+    const openMember = useConnectionStore((s) => s.openMember)
     const disconnect = useConnectionStore((s) => s.disconnect)
     const [pairing, setPairing] = useState(false)
     // null = state not read yet (query in flight / unsupported firmware).
@@ -68,17 +75,42 @@ export function DongleLanding(): JSX.Element {
     const { nodes, loading, refresh: refreshRoster } = useNodeRoster(nodesApi)
     const coordinator = clusterCoordinator(nodes)
 
+    // Cluster members behind the connected coordinator nodes (§7.4): read
+    // again when a node comes or goes and on Refresh.
+    const membersApi = service?.members
+    const [members, setMembers] = useState<MemberView[]>([])
+    const secured = nodes
+        .filter((n) => n.secured)
+        .map((n) => n.id)
+        .join()
+    const relistMembers = useCallback(
+        (): Promise<void> =>
+            membersApi
+                ? membersApi
+                      .list()
+                      .then(setMembers)
+                      .catch((e: unknown) =>
+                          console.warn('Failed to list cluster members', e),
+                      )
+                : Promise.resolve(),
+        [membersApi],
+    )
+    useEffect(() => {
+        void relistMembers()
+    }, [relistMembers, secured])
+
     // A re-list after an action: a failure keeps the list and says so.
     const relist = useCallback(async (): Promise<void> => {
         try {
             await refreshRoster()
+            await relistMembers()
         } catch (e) {
             console.warn('Failed to list nodes', e)
             toast.error('Failed to list nodes', {
                 description: errText(e),
             })
         }
-    }, [refreshRoster])
+    }, [refreshRoster, relistMembers])
 
     // NKRO-state query (DONGLE.SET_NKRO, no arg = read-only). An older firmware
     // answers ERR_CMD — leave the toggle hidden (null). Re-run after a settings
@@ -133,6 +165,19 @@ export function DongleLanding(): JSX.Element {
             }
         },
         [openNode],
+    )
+
+    const handleOpenMember = useCallback(
+        async (m: MemberView): Promise<void> => {
+            try {
+                await openMember(m)
+            } catch (e) {
+                toast.error('Failed to open cluster member', {
+                    description: errText(e),
+                })
+            }
+        },
+        [openMember],
     )
 
     // Remote pairing button (DONGLE.OPEN_PAIR_WINDOW): the node still has to bond
@@ -236,7 +281,7 @@ export function DongleLanding(): JSX.Element {
         }
     }, [nodesApi, confirm, relist])
 
-    const dongleName = service?.deviceInfo.name?.trim() || 'Remappr Dongle'
+    const dongleName = service?.deviceInfo.name?.trim() || 'Wireless receiver'
     const connLabel = communication === 'ble' ? 'BLE' : 'USB'
 
     return (
@@ -379,11 +424,11 @@ export function DongleLanding(): JSX.Element {
                                                         <Badge
                                                             size="sm"
                                                             tone="warning"
-                                                            title="Coordinator: merges the other parts of this keyboard and talks to the host"
+                                                            title="Main node, chosen automatically"
                                                             className="shrink-0"
                                                         >
                                                             <Crown />
-                                                            Coordinator
+                                                            Main node
                                                         </Badge>
                                                     )}
                                                     {n.battery && (
@@ -431,6 +476,50 @@ export function DongleLanding(): JSX.Element {
                                 )
                             })}
                         </div>
+                    )}
+                    {members.length > 0 && (
+                        <>
+                            <h2 className="eyebrow mt-6 mb-3 font-medium">
+                                Cluster members
+                            </h2>
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                {members.map((m) => (
+                                    <button
+                                        key={m.uid}
+                                        type="button"
+                                        onClick={() => void handleOpenMember(m)}
+                                        className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-card px-3.5 py-3 text-left transition-colors hover:border-foreground/30 hover:bg-accent"
+                                    >
+                                        <NodeIcon
+                                            kind={m.kind}
+                                            className="size-5 shrink-0 text-muted-foreground"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="truncate text-sm font-semibold">
+                                                    {memberLabel(m)}
+                                                </span>
+                                                {m.battery && (
+                                                    <BatteryIndicator
+                                                        battery={shownBattery(
+                                                            m.battery,
+                                                        )}
+                                                        className="ml-auto"
+                                                    />
+                                                )}
+                                            </div>
+                                            <div className="text-caption text-muted-foreground">
+                                                via{' '}
+                                                {nodes.find(
+                                                    (n) => n.id === m.via,
+                                                )?.label ?? 'its main node'}
+                                                {' · '}v{m.firmwareVersion}
+                                            </div>
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        </>
                     )}
                 </DongleBody>
             </div>
