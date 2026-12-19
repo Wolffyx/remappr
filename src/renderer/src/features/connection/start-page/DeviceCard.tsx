@@ -11,12 +11,15 @@ import {
     Usb,
     X,
 } from 'lucide-react'
+import { AppSelect } from '@/ui/app-select'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 import { cn } from '@/lib/cn'
 import type { DeviceStatus } from '@/features/connection/types'
 import type { DevicePreviewSnapshot } from '@/stores/devicePreviewStore'
 import { MiniKeyboardPreview } from './MiniKeyboardPreview'
+import { DevicePreview } from '@/features/devices/stage/DevicePreview'
+import { deviceSummary } from '@/lib/devices/labels'
 import { StatusBadge } from './DeviceCardStatusBadge'
 
 export interface DeviceCardProps {
@@ -28,9 +31,18 @@ export interface DeviceCardProps {
     disabled?: boolean
     canRename?: boolean
     onRename?: (newName: string) => void
+    /** Set when the shown name is the user's: saving an empty name drops it. */
+    onClearName?: () => void
     onForget?: () => void
     /** Cached real base-layer layout — when present, the card shows the full preview. */
     preview?: DevicePreviewSnapshot
+    /** The device's links (usb-ids plan Q17): when given, a picker pins the
+     *  one to connect over; '' is the default rank. */
+    links?: { value: string; label: string }[]
+    link?: string
+    onLinkChange?: (link: string) => void
+    /** One short line beside the name, e.g. how a node behind a dongle is reached. */
+    note?: string
 }
 
 // pattern-check: skip — StatusBadge + STATUS_CONFIG moved verbatim to sibling file
@@ -42,6 +54,16 @@ function communicationLabel(
     return 'USB HID'
 }
 
+/** "36 keys · 3 layers", or "Mouse · 9 controls · default layout". */
+function previewSummary(p: DevicePreviewSnapshot): string {
+    if (!p.device) return `${p.keyCount} keys · ${p.layerCount} layers`
+    const m = p.device.model
+    return (
+        deviceSummary(m.form, m.controls) +
+        (m.defaulted ? ' · default layout' : '')
+    )
+}
+
 export function DeviceCard({
     name,
     status,
@@ -51,8 +73,13 @@ export function DeviceCard({
     disabled = false,
     canRename = false,
     onRename,
+    onClearName,
     onForget,
     preview,
+    links,
+    link = '',
+    onLinkChange,
+    note,
 }: DeviceCardProps): JSX.Element {
     const isConnecting = status === 'connecting'
     const isConnected = status === 'connected'
@@ -69,7 +96,8 @@ export function DeviceCard({
     }
     const commit = (): void => {
         const next = draft.trim()
-        if (next && next !== name && onRename) onRename(next)
+        if (!next) onClearName?.()
+        else if (next !== name && onRename) onRename(next)
         setEditing(false)
     }
     const cancel = (): void => {
@@ -93,6 +121,9 @@ export function DeviceCard({
                         ref={inputRef}
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
+                        placeholder={
+                            onClearName ? "The device's own name" : undefined
+                        }
                         onKeyDown={(e) => {
                             if (e.key === 'Enter') commit()
                             else if (e.key === 'Escape') cancel()
@@ -123,6 +154,11 @@ export function DeviceCard({
                     <p className="font-semibold truncate text-foreground">
                         {name}
                     </p>
+                    {note && (
+                        <span className="text-xs text-muted-foreground truncate">
+                            {note}
+                        </span>
+                    )}
                     {canRename && onRename && (
                         <Button
                             variant="ghost"
@@ -178,6 +214,31 @@ export function DeviceCard({
         </div>
     )
 
+    // Stops the card's own click and keys: the menu's events bubble here
+    // through its portal.
+    const linkPicker = links && onLinkChange && (
+        <div
+            role="presentation"
+            className="w-32"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+        >
+            <AppSelect
+                aria-label="Connect over"
+                value={link}
+                onChange={(e) => onLinkChange(e.target.value)}
+                disabled={disabled || isConnecting}
+            >
+                <option value="">Best link</option>
+                {links.map((l) => (
+                    <option key={l.value} value={l.value}>
+                        {l.label}
+                    </option>
+                ))}
+            </AppSelect>
+        </div>
+    )
+
     const connectButton = isConnected ? (
         <Button
             variant="outline"
@@ -221,7 +282,7 @@ export function DeviceCard({
         cardClickable &&
             'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
         isConnected && 'border-primary/50 bg-primary/5',
-        isConnecting && 'border-amber-500/50',
+        isConnecting && 'border-warning/50',
         disabled && 'opacity-50 pointer-events-none',
         preview ? 'p-5' : 'p-4',
     )
@@ -260,7 +321,7 @@ export function DeviceCard({
                     className="pointer-events-none absolute inset-0 opacity-40"
                     style={{
                         backgroundImage:
-                            'radial-gradient(color-mix(in oklch, var(--muted-foreground) 22%, transparent) 1px, transparent 1px)',
+                            'radial-gradient(color-mix(in oklab, var(--muted-foreground) 22%, transparent) 1px, transparent 1px)',
                         backgroundSize: '16px 16px',
                         maskImage:
                             'radial-gradient(120% 80% at 50% 40%, black 30%, transparent 75%)',
@@ -273,13 +334,20 @@ export function DeviceCard({
                         <StatusBadge status={status} prominent />
                     </div>
 
-                    <div className="flex min-h-[132px] items-center justify-center overflow-hidden py-2">
-                        <MiniKeyboardPreview
-                            keys={preview.keys}
-                            encoders={preview.encoders}
-                            oneU={20}
-                        />
-                    </div>
+                    {preview.device ? (
+                        <div className="relative h-[132px] overflow-hidden">
+                            <DevicePreview device={preview.device} />
+                        </div>
+                    ) : (
+                        <div className="flex min-h-[132px] items-center justify-center overflow-hidden py-2">
+                            <MiniKeyboardPreview
+                                keys={preview.keys}
+                                encoders={preview.encoders}
+                                sliders={preview.sliders}
+                                oneU={20}
+                            />
+                        </div>
+                    )}
 
                     <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -290,11 +358,13 @@ export function DeviceCard({
                             )}
                             <span className="font-mono">
                                 {communicationLabel(preview.communication)} ·{' '}
-                                {preview.keyCount} keys · {preview.layerCount}{' '}
-                                layers
+                                {previewSummary(preview)}
                             </span>
                         </div>
-                        <div className="shrink-0">{connectButton}</div>
+                        <div className="flex shrink-0 items-center gap-2">
+                            {linkPicker}
+                            {connectButton}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -318,11 +388,11 @@ export function DeviceCard({
                         className={cn(
                             'flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-colors duration-300',
                             isWireless
-                                ? 'bg-blue-500/10 text-blue-500 group-hover:bg-blue-500/20'
+                                ? 'bg-info/10 text-info group-hover:bg-info/20'
                                 : 'bg-muted text-muted-foreground group-hover:bg-muted/80',
                             isConnected &&
                                 (isWireless
-                                    ? 'bg-blue-500/20'
+                                    ? 'bg-info/20'
                                     : 'bg-primary/10 text-primary'),
                         )}
                     >
@@ -344,7 +414,10 @@ export function DeviceCard({
                     </div>
                 </div>
 
-                <div className="shrink-0">{connectButton}</div>
+                <div className="flex shrink-0 items-center gap-2">
+                    {linkPicker}
+                    {connectButton}
+                </div>
             </div>
         </div>
     )

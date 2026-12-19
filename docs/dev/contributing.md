@@ -1,7 +1,7 @@
 # Contributing
 
 Remappr is a cross-platform keymap editor — a single React UI in an Electron shell, with per-vendor firmware adapters. Full setup lives
-in the [project README](https://github.com/Wolffyx/remappr#readme);
+in the [project README](https://github.com/Remappr/remappr#readme);
 this page is the short version plus how to work on these docs.
 
 ## Prerequisites

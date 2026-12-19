@@ -8,7 +8,7 @@ import { formatDay } from '../data/formatDay'
 
 defineProps<{ release: ChangelogRelease; latest: boolean }>()
 
-const REPO = 'https://github.com/Wolffyx/remappr'
+const REPO = 'https://github.com/Remappr/remappr'
 
 // release-please headings → what the page calls them; others show as-is.
 const SECTION_LABEL: Record<string, string> = {

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later WITH GPL-3.0-linking-exception
+#
+# Remappr devices for the logged-in user, whatever their USB ids.
+# Install: tools/udev/README.md. Numbered before 73-seat-late.rules, which
+# turns the uaccess tag into an ACL.
+
+# The control interface (the app, control_cli): recognised by its HID report
+# descriptor (Remappr usage pair 0xFF52:0x52), not by vendor id.
+SUBSYSTEM=="hidraw", ACTION=="add|change", IMPORT{program}="remappr-hid-probe %k"
+SUBSYSTEM=="hidraw", ENV{REMAPPR_CONTROL}=="1", MODE="0660", TAG+="uaccess"
+
+# Beta images on the legacy 0xFF00 page, development VID only.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", MODE="0660", TAG+="uaccess"
+
+# MCUboot's USB DFU mode (dfu-util opens the USB device): its product string
+# is the same whatever the board's ids (app/remappr/sysbuild/usb-dfu-mcuboot.conf).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{product}=="Remappr Bootloader", MODE="0660", TAG+="uaccess"

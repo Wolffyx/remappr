@@ -8,7 +8,7 @@ Remappr runs two ways:
   browser device-picker limitations. Recommended for daily use.
 
 All desktop builds are published on the
-[GitHub Releases page](https://github.com/Wolffyx/remappr/releases/latest).
+[GitHub Releases page](https://github.com/Remappr/remappr/releases/latest).
 Artifact names follow `remappr-electron-<version>.<ext>` (e.g.
 `remappr-electron-0.0.12.AppImage`). The Linux tarball additionally carries a
 `-linux` suffix (`remappr-electron-<version>-linux.tar.gz`) — it is **not** a
@@ -30,7 +30,7 @@ app; the AppImage and tarball are distro-agnostic fallbacks.
 ### Arch Linux / Manjaro
 
 ```bash
-curl -LO https://github.com/Wolffyx/remappr/releases/latest/download/remappr-electron-0.0.12.pacman
+curl -LO https://github.com/Remappr/remappr/releases/latest/download/remappr-electron-0.0.12.pacman
 sudo pacman -U remappr-electron-0.0.12.pacman
 ```
 
@@ -40,7 +40,7 @@ package's declared dependencies from the repos automatically.
 ### Debian / Ubuntu
 
 ```bash
-curl -LO https://github.com/Wolffyx/remappr/releases/latest/download/remappr-electron-0.0.12.deb
+curl -LO https://github.com/Remappr/remappr/releases/latest/download/remappr-electron-0.0.12.deb
 sudo apt install ./remappr-electron-0.0.12.deb
 ```
 
@@ -50,7 +50,7 @@ in automatically.
 ### Fedora / RHEL / openSUSE
 
 ```bash
-curl -LO https://github.com/Wolffyx/remappr/releases/latest/download/remappr-electron-0.0.12.rpm
+curl -LO https://github.com/Remappr/remappr/releases/latest/download/remappr-electron-0.0.12.rpm
 sudo dnf install ./remappr-electron-0.0.12.rpm
 ```
 
@@ -103,6 +103,32 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 Unplug and replug the keyboard afterwards. (`TAG+="uaccess"` grants access to
 the active logged-in session via systemd-logind — the same rule VIA and Vial
 document.)
+
+#### Remappr joystick deadzones
+
+Linux gives every USB gamepad axis a deadzone of its own (`flat`, an eighth
+of the way out), on top of the one the joystick already applies. Programs
+that honour it, such as SDL games with `SDL_JOYSTICK_LINUX_DEADZONES=1` and
+calibration tools, then add a second dead middle. Turn it off for the Remappr
+Joystick:
+
+```bash
+sudo tee /etc/udev/hwdb.d/61-remappr-joystick.hwdb > /dev/null <<'END'
+# Remappr Joystick: its deadzones are the firmware's.
+evdev:input:b0003v1209p0004*
+ EVDEV_ABS_00=::::0
+ EVDEV_ABS_01=::::0
+ EVDEV_ABS_02=::::0
+ EVDEV_ABS_03=::::0
+ EVDEV_ABS_04=::::0
+ EVDEV_ABS_05=::::0
+END
+sudo systemd-hwdb update && sudo udevadm trigger -s input
+```
+
+The old joystick interface (`/dev/input/js*`) works out its correction when
+the joystick is plugged in, before this rule applies; the few programs that
+still read it keep the extra deadzone unless you reset it with `jscal`.
 
 #### USB serial (ZMK over CDC-ACM)
 
@@ -174,7 +200,7 @@ built in.
 ## Updating
 
 Grab the newer package from
-[Releases](https://github.com/Wolffyx/remappr/releases/latest) and install it
+[Releases](https://github.com/Remappr/remappr/releases/latest) and install it
 over the old one (`pacman -U` / `apt install` / `dnf install` upgrade in
 place; on macOS replace the app in Applications). Older releases keep their
 notes but their binaries are pruned — always download from the latest release.
